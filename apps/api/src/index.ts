@@ -1,0 +1,57 @@
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import multipart from '@fastify/multipart';
+import { mkdir } from 'node:fs/promises';
+import { config } from './config.js';
+import { db, redis } from './db.js';
+import { ApiError } from './security.js';
+import { authRoutes } from './routes/auth.js';
+import { contactRoutes } from './routes/contacts.js';
+import { conversationRoutes } from './routes/conversations.js';
+import { contentRoutes } from './routes/content.js';
+import { appointmentRoutes } from './routes/appointments.js';
+import { resultRoutes } from './routes/results.js';
+import { integrationRoutes } from './routes/integration.js';
+
+const app = Fastify({ logger: true, bodyLimit: 1024 * 1024, trustProxy: true });
+await app.register(cors, {
+  origin: config.webOrigin,
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Workflow-Secret'],
+  methods: ['GET','POST','PATCH','DELETE']
+});
+await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024, files: 1 } });
+
+app.setErrorHandler((error, request, reply) => {
+  const known = error as Error & { statusCode?: number };
+  const code = error instanceof ApiError ? error.statusCode : known.statusCode || 500;
+  if (code >= 500) request.log.error(error);
+  reply.code(code).send({ error: code >= 500 ? 'Error interno' : known.message });
+});
+
+app.get('/api/health', async () => {
+  await db.query('SELECT 1');
+  await redis.ping();
+  return { ok: true };
+});
+
+await app.register(authRoutes, { prefix: '/api' });
+await app.register(contactRoutes, { prefix: '/api' });
+await app.register(conversationRoutes, { prefix: '/api' });
+await app.register(contentRoutes, { prefix: '/api' });
+await app.register(appointmentRoutes, { prefix: '/api' });
+await app.register(resultRoutes, { prefix: '/api' });
+await app.register(integrationRoutes, { prefix: '/api' });
+
+await mkdir(config.dataDir, { recursive: true });
+await redis.connect();
+await app.listen({ host: config.host, port: config.port });
+
+for (const signal of ['SIGINT','SIGTERM'] as const) {
+  process.on(signal, async () => {
+    await app.close();
+    await db.end();
+    redis.disconnect();
+    process.exit(0);
+  });
+}
+

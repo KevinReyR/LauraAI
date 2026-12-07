@@ -1,0 +1,259 @@
+{
+  "name": "SAINSA | recordatorios aprobados | PILOTO",
+  "active": false,
+  "nodes": [
+    {
+      "id": "b8f46276-ca69-4f2f-a14d-fcf6c460774f",
+      "name": "Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -900,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "fbbe60d7-0a84-487c-a982-ed3c37a80f5e",
+      "name": "Queue Due Reminders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -680,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/reminders/enqueue' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "56538f94-3520-41d6-ae7a-95a88369d436",
+      "name": "Approved Reminders Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -460,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json; return r.enabled ? [{json:r}] : [];"
+      }
+    },
+    {
+      "id": "afa28c10-67b4-433d-a043-59930808c0e7",
+      "name": "Claim Reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/outbox/claim' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({kind:'whatsapp.appointment.reminder'})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "971a3188-00ba-419f-ad10-f1ed33f4966d",
+      "name": "Reminder Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -20,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const e=$input.first().json.item; return e ? [{json:e}] : [];"
+      }
+    },
+    {
+      "id": "15e93378-a1fe-48e7-a539-12f81197b455",
+      "name": "Send Approved Reminder",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendTemplate",
+        "phoneNumberId": "={{ $env.SAINSA_WA_PHONE_ID }}",
+        "recipientPhoneNumber": "={{ $('Reminder Event').first().json.payload.to }}",
+        "template": "={{ $env.SAINSA_REMINDER_TEMPLATE }}"
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "SAINSA WhatsApp API key"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "f3f48e44-9a03-46c6-a31b-46f1269fb1d5",
+      "name": "Reminder Delivery Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        420,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json; const error=r.error; return [{json:{success:!error,externalId:r.messages?.[0]?.id||null,error:error?String(error.message||error).slice(0,400):null}}];"
+      }
+    },
+    {
+      "id": "ce3bbe8d-b04f-4bba-a85d-672d99b48b90",
+      "name": "Complete Reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/outbox/' + $('Reminder Event').first().json.id + '/complete' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({success:$json.success,externalId:$json.externalId,error:$json.error})) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every Hour": {
+      "main": [
+        [
+          {
+            "node": "Queue Due Reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue Due Reminders": {
+      "main": [
+        [
+          {
+            "node": "Approved Reminders Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved Reminders Only": {
+      "main": [
+        [
+          {
+            "node": "Claim Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Reminder": {
+      "main": [
+        [
+          {
+            "node": "Reminder Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reminder Event": {
+      "main": [
+        [
+          {
+            "node": "Send Approved Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Approved Reminder": {
+      "main": [
+        [
+          {
+            "node": "Reminder Delivery Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reminder Delivery Result": {
+      "main": [
+        [
+          {
+            "node": "Complete Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bogota",
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "tags": []
+}

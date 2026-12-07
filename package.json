@@ -1,0 +1,17 @@
+{
+  "name": "sainsa-assistant",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "workspaces": ["apps/api", "apps/web"],
+  "scripts": {
+    "dev:api": "npm run dev -w @sainsa/api",
+    "dev:web": "npm run dev -w @sainsa/web",
+    "build": "npm run build -w @sainsa/api && npm run build -w @sainsa/web",
+    "typecheck": "npm run typecheck -w @sainsa/api && npm run typecheck -w @sainsa/web",
+    "migrate": "npm run migrate -w @sainsa/api",
+    "n8n:build": "node scripts/build-n8n-workflows.mjs && node scripts/build-n8n-reminders.mjs && node scripts/validate-n8n-workflows.mjs && node scripts/test-n8n-workflows.mjs"
+  },
+  "engines": {"node": ">=22"}
+}
+

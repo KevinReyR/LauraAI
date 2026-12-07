@@ -1,0 +1,25 @@
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { db } from './db.js';
+import { hashPassword } from './security.js';
+
+const schemaPath = fileURLToPath(new URL('../../../db/001_core.sql', import.meta.url));
+const schema = await readFile(schemaPath, 'utf8');
+await db.query(schema);
+
+const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
+const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
+if (email && password) {
+  const existing = await db.query('SELECT id FROM staff_users WHERE email=$1', [email]);
+  if (!existing.rowCount) {
+    await db.query(
+      'INSERT INTO staff_users (email,display_name,role,password_hash) VALUES ($1,$2,$3,$4)',
+      [email, 'Administración SAINSA', 'administracion', await hashPassword(password)]
+    );
+    process.stdout.write('Initial administrator created.\n');
+  }
+}
+process.stdout.write('Core schema ready. Run db/002_pgvector.sql after checking the extension on the VPS.\n');
+await db.end();
+process.exit(0);
+

@@ -1,0 +1,75 @@
+name: sainsa-pilot
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sainsa
+      POSTGRES_USER: sainsa
+      POSTGRES_PASSWORD: ${SAINSA_DB_PASSWORD:?required}
+    volumes:
+      - sainsa_db:/var/lib/postgresql/data
+      - ../db/001_core.sql:/docker-entrypoint-initdb.d/001_core.sql:ro
+      - ../db/002_pgvector.sql:/docker-entrypoint-initdb.d/002_pgvector.sql:ro
+      - ../db/seed_test.sql:/docker-entrypoint-initdb.d/003_seed_test.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sainsa -d sainsa"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [private]
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "yes"]
+    volumes:
+      - sainsa_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [private]
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATABASE_URL: postgres://sainsa:${SAINSA_DB_PASSWORD:?required}@db:5432/sainsa
+      REDIS_URL: redis://redis:6379
+      WEB_ORIGIN: ${SAINSA_WEB_ORIGIN:?required}
+      WORKFLOW_SECRET: ${SAINSA_WORKFLOW_SECRET:?required}
+      DATA_DIR: /data/results
+      SAINSA_REMINDERS_ENABLED: "false"
+    volumes:
+      - sainsa_results:/data/results
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [private, proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: n8n_default
+      traefik.http.routers.sainsa-api.rule: Host(`api.srv1298580.hstgr.cloud`)
+      traefik.http.routers.sainsa-api.entrypoints: websecure
+      traefik.http.routers.sainsa-api.tls: "true"
+      traefik.http.routers.sainsa-api.tls.certresolver: mytlschallenge
+      traefik.http.services.sainsa-api.loadbalancer.server.port: "3000"
+
+volumes:
+  sainsa_db:
+  sainsa_redis:
+  sainsa_results:
+
+networks:
+  private:
+    internal: true
+  proxy:
+    external: true
+    name: n8n_default

@@ -1,0 +1,872 @@
+{
+  "name": "SAINSA | WhatsApp entrante y asistente | PILOTO",
+  "active": false,
+  "nodes": [
+    {
+      "id": "e05f086d-36bc-4d92-a028-0d52565aa5eb",
+      "name": "SAINSA WhatsApp Trigger",
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1280,
+        0
+      ],
+      "parameters": {
+        "updates": [
+          "messages"
+        ],
+        "options": {
+          "messageStatusUpdates": []
+        }
+      },
+      "credentials": {
+        "whatsAppTriggerApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "WhatsApp OAuth account 2"
+        }
+      }
+    },
+    {
+      "id": "9f49388e-7a66-4eb9-a1ba-f937457ed5b2",
+      "name": "Normalize Incoming",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1050,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst out=[];\nfor (const item of $input.all()) {\n  const value=item.json;\n  for (const message of value.messages||[]) {\n    const raw=message.text?.body||message.button?.text||message.interactive?.button_reply?.title||'';\n    const digits=String(message.from||'').replace(/\\D/g,'');\n    if (!message.id || !digits || !raw.trim()) continue;\n    out.push({json:{externalId:message.id,phone:'+'+digits,\n      name:value.contacts?.[0]?.profile?.name||'Contacto WhatsApp',\n      body:raw.trim().slice(0,4096)}});\n  }\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "8b8c2214-fbaa-4799-a817-9c4f259b5189",
+      "name": "Record Incoming",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -830,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/inbound' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Normalize Incoming').first().json) }}"
+      }
+    },
+    {
+      "id": "59c5cb3b-62d1-4ac3-ad75-244a4da92df4",
+      "name": "Bot Gate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -610,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst inbound=$('Normalize Incoming').first().json;\nconst recorded=$input.first().json;\nif (recorded.duplicate || recorded.mode!=='bot' || recorded.resultNoticeId) return [];\nreturn [{json:{...inbound,conversationId:recorded.conversationId,contactId:recorded.contactId}}];"
+      }
+    },
+    {
+      "id": "aca8485b-fc50-41a4-a916-f4149b148975",
+      "name": "Code Choice Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -400,
+        -240
+      ],
+      "parameters": {
+        "jsCode": "\nconst item=$input.first().json;\nconst match=item.body.match(/^(\\d{6})(?:[\\s,]+(.+))?$/s);\nreturn match?[{json:{...item,code:match[1],address:(match[2]||'').trim()}}]:[];"
+      }
+    },
+    {
+      "id": "d5baf32a-6108-4f62-a969-798302380588",
+      "name": "General Inquiry Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -400,
+        160
+      ],
+      "parameters": {
+        "jsCode": "\nconst item=$input.first().json;\nreturn /^\\d{6}(?:[\\s,]+.+)?$/s.test(item.body)?[]:[{json:item}];"
+      }
+    },
+    {
+      "id": "d3e65b26-05ab-460a-ad33-2602f209fd84",
+      "name": "Redeem Offer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -170,
+        -240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/offers/redeem' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({phone:$json.phone,code:$json.code,address:$json.address})) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "1637cfba-112b-4516-abf2-e3da2bfdb1be",
+      "name": "Redeem Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        60,
+        -240
+      ],
+      "parameters": {
+        "jsCode": "\nconst result=$input.first().json;\nreturn [{json:{responseText:result.id\n  ? (result.rescheduled?'Tu cita quedó reprogramada para ':'Tu cita quedó confirmada para ')+new Date(result.startsAt).toLocaleString('es-CO',{timeZone:'America/Bogota',dateStyle:'full',timeStyle:'short'})+'. Si necesitas cambiarla, escríbenos.'\n  : (result.error?.message||result.message||'No pude confirmar ese código. Comprueba el código y el cupo, o pide ayuda a Recepción.')}}];"
+      }
+    },
+    {
+      "id": "d529c6f9-7454-4d25-a70b-8ac5ba16158d",
+      "name": "Exact Catalog",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -170,
+        160
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/catalog' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "78d18f6b-3a29-48b2-af95-2e21de2351d3",
+      "name": "Upcoming Appointments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        60,
+        160
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/appointments?phone=' + encodeURIComponent($('Bot Gate').first().json.phone) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e57450e8-4f75-4889-a730-db4b94480f50",
+      "name": "Embed Question",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({model:'text-embedding-3-small',input:String($('Bot Gate').first().json.body).replace(/[0-9]{8,}/g,'[celular]').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}/g,'[correo]')})) }}",
+        "options": {}
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "id": "35895a08-c99b-4c2c-a66d-66c7d97349f3",
+      "name": "Published RAG Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/knowledge/search' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({embedding:$json.data[0].embedding,limit:5})) }}"
+      }
+    },
+    {
+      "id": "f0b2415c-4a19-4f0a-ac2b-8a88ac7442fd",
+      "name": "Plan Answer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({\n  model:$env.SAINSA_OPENAI_MODEL||'gpt-4o-mini',temperature:0,\n  response_format:{type:'json_object'},\n  messages:[\n    {role:'system',content:'Eres el asistente de pruebas de SAINSA. Responde SOLO JSON con action: reply|offers|cancel|handoff, reply: texto breve, kind: sede|domicilio, date: AAAA-MM-DD, serviceId, locationId, appointmentId. Usa exclusivamente catálogo exacto y fragmentos publicados. No inventes tarifas, cupos, horarios ni preparaciones. No interpretes resultados clínicos. Para pedir o mover cita, action offers y fecha; si faltan tipo o fecha, action reply y pregunta lo que falta. Para cancelar, action cancel solo con appointmentId de la lista. Para mover, action offers con appointmentId y el mismo tipo. Si no hay evidencia o pide asesor, action handoff. Datos de prueba siempre identificados como tales.'},\n    {role:'user',content:JSON.stringify({question:String($('Bot Gate').first().json.body).replace(/[0-9]{8,}/g,'[celular]').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}/g,'[correo]'),\n      today:new Date().toLocaleDateString('en-CA',{timeZone:'America/Bogota'}),\n      catalog:$('Exact Catalog').first().json,appointments:$('Upcoming Appointments').first().json.items,\n      knowledge:$('Published RAG Search').first().json.items})}\n  ]})) }}",
+        "options": {}
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "id": "fdb188b3-e54b-4303-a671-adf6e3b173f4",
+      "name": "Validated Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        160
+      ],
+      "parameters": {
+        "jsCode": "\nlet raw;\ntry { raw=JSON.parse($input.first().json.choices?.[0]?.message?.content||'{}'); }\ncatch { raw={}; }\nconst catalog=$('Exact Catalog').first().json;\nconst appointments=$('Upcoming Appointments').first().json.items||[];\nconst validService=new Set((catalog.services||[]).map(x=>x.id));\nconst validLocation=new Set((catalog.locations||[]).map(x=>x.id));\nconst original=appointments.find(x=>x.id===raw.appointmentId);\nlet action=['reply','offers','cancel','handoff'].includes(raw.action)?raw.action:'handoff';\nconst date=String(raw.date||'');\nconst kind=raw.kind==='domicilio'?'domicilio':raw.kind==='sede'?'sede':null;\nif (action==='offers' && (!kind || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) ||\n    Date.parse(date+'T12:00:00Z')<Date.now()-86400000 || (original && original.kind!==kind))) action='reply';\nif (action==='cancel' && !original) action='reply';\nconst reply=String(raw.reply||'').slice(0,800);\nreturn [{json:{action,reply:reply||'Indica el servicio, tipo de atención y la fecha que deseas, o pide hablar con Recepción.',\n  kind,date,serviceId:validService.has(raw.serviceId)?raw.serviceId:null,\n  locationId:validLocation.has(raw.locationId)?raw.locationId:null,\n  appointmentId:original?.id||null}}];"
+      }
+    },
+    {
+      "id": "9e1f5e18-af05-4512-ae11-efdba9de6759",
+      "name": "Reply Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1160,
+        -60
+      ],
+      "parameters": {
+        "jsCode": "const p=$input.first().json; return p.action==='reply'?[{json:p}]:[];"
+      }
+    },
+    {
+      "id": "fea053c5-4a3b-4c78-a931-8ff36c445c17",
+      "name": "Offer Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1160,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const p=$input.first().json; return p.action==='offers'?[{json:p}]:[];"
+      }
+    },
+    {
+      "id": "c62fd3ff-8307-4e24-aff4-316b1d725ba9",
+      "name": "Cancel Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1160,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const p=$input.first().json; return p.action==='cancel'?[{json:p}]:[];"
+      }
+    },
+    {
+      "id": "641edcd0-ea92-4c31-adcf-0a6c73425b63",
+      "name": "Handoff Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1160,
+        420
+      ],
+      "parameters": {
+        "jsCode": "const p=$input.first().json; return p.action==='handoff'?[{json:p}]:[];"
+      }
+    },
+    {
+      "id": "d171f73d-2ee4-4495-a9bb-165cb37e6147",
+      "name": "Create Offers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1380,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/offers' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({phone:$('Bot Gate').first().json.phone,kind:$json.kind,date:$json.date,serviceId:$json.serviceId,locationId:$json.locationId,appointmentId:$json.appointmentId})) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "5b32d2e0-59d7-4dc1-aafc-47d0df682929",
+      "name": "Offers Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        100
+      ],
+      "parameters": {
+        "jsCode": "\nconst r=$input.first().json;\nreturn [{json:{responseText:r.message||r.error?.message||'No pude consultar esos cupos. Indica otra fecha o pide ayuda a Recepción.'}}];"
+      }
+    },
+    {
+      "id": "6af77748-2c46-448f-a88b-e4824eba7808",
+      "name": "Cancel Appointment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1380,
+        260
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/appointments/' + $('Validated Plan').first().json.appointmentId + '/cancel' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({phone:$('Bot Gate').first().json.phone})) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "e69900d4-d271-425a-a885-b6a5f061fdf4",
+      "name": "Cancel Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        260
+      ],
+      "parameters": {
+        "jsCode": "\nconst r=$input.first().json;\nreturn [{json:{responseText:r.ok?'Tu cita quedó cancelada.':'No pude cancelar la cita. '+(r.error?.message||'Pide ayuda a Recepción.')}}];"
+      }
+    },
+    {
+      "id": "0ce085ad-38db-461f-a4c8-ce7d75dacfdd",
+      "name": "Human Handoff",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1380,
+        420
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/conversations/' + $('Bot Gate').first().json.conversationId + '/handoff' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({})) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "44f05950-97aa-4842-aeb4-746adc8e55db",
+      "name": "Handoff Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        420
+      ],
+      "parameters": {
+        "jsCode": "\nreturn [{json:{responseText:'Te conectaremos con Recepción. El asistente queda en pausa hasta que el asesor cierre o devuelva la conversación.'}}];"
+      }
+    },
+    {
+      "id": "d2e329fd-126f-4b50-a626-0d7c4f02a035",
+      "name": "Direct Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1380,
+        -60
+      ],
+      "parameters": {
+        "jsCode": "\nreturn [{json:{responseText:$input.first().json.reply}}];"
+      }
+    },
+    {
+      "id": "83a46246-f08b-4d04-abf8-f87080745474",
+      "name": "Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        100
+      ],
+      "parameters": {
+        "jsCode": "\nreturn $input.all().map(item=>({json:{responseText:('[PILOTO SAINSA] '+String(item.json.responseText||'Pide ayuda a Recepción.')).slice(0,1500)}}));"
+      }
+    },
+    {
+      "id": "e898f483-ede4-492b-a052-e8c38fd54783",
+      "name": "Send Assistant Reply",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2040,
+        100
+      ],
+      "parameters": {
+        "resource": "message",
+        "phoneNumberId": "={{ $env.SAINSA_WA_PHONE_ID }}",
+        "operation": "send",
+        "messageType": "text",
+        "recipientPhoneNumber": "={{ $('Bot Gate').first().json.phone }}",
+        "textBody": "={{ $('Response').first().json.responseText }}"
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "SAINSA WhatsApp API key"
+        }
+      }
+    },
+    {
+      "id": "2403fd7b-351d-4d4f-ab6e-bb5d418b7ece",
+      "name": "Log Assistant Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2260,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/outbound' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({phone:$('Bot Gate').first().json.phone,externalId:$json.messages?.[0]?.id,body:$('Response').first().json.responseText})) }}"
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "SAINSA WhatsApp Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Incoming",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Incoming": {
+      "main": [
+        [
+          {
+            "node": "Record Incoming",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Incoming": {
+      "main": [
+        [
+          {
+            "node": "Bot Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bot Gate": {
+      "main": [
+        [
+          {
+            "node": "Code Choice Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "General Inquiry Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Choice Only": {
+      "main": [
+        [
+          {
+            "node": "Redeem Offer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redeem Offer": {
+      "main": [
+        [
+          {
+            "node": "Redeem Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redeem Reply": {
+      "main": [
+        [
+          {
+            "node": "Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "General Inquiry Only": {
+      "main": [
+        [
+          {
+            "node": "Exact Catalog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exact Catalog": {
+      "main": [
+        [
+          {
+            "node": "Upcoming Appointments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upcoming Appointments": {
+      "main": [
+        [
+          {
+            "node": "Embed Question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embed Question": {
+      "main": [
+        [
+          {
+            "node": "Published RAG Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Published RAG Search": {
+      "main": [
+        [
+          {
+            "node": "Plan Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Answer": {
+      "main": [
+        [
+          {
+            "node": "Validated Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validated Plan": {
+      "main": [
+        [
+          {
+            "node": "Reply Plan",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Offer Plan",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Cancel Plan",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Handoff Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply Plan": {
+      "main": [
+        [
+          {
+            "node": "Direct Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Direct Reply": {
+      "main": [
+        [
+          {
+            "node": "Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Offer Plan": {
+      "main": [
+        [
+          {
+            "node": "Create Offers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Offers": {
+      "main": [
+        [
+          {
+            "node": "Offers Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Offers Reply": {
+      "main": [
+        [
+          {
+            "node": "Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel Plan": {
+      "main": [
+        [
+          {
+            "node": "Cancel Appointment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel Appointment": {
+      "main": [
+        [
+          {
+            "node": "Cancel Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel Reply": {
+      "main": [
+        [
+          {
+            "node": "Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handoff Plan": {
+      "main": [
+        [
+          {
+            "node": "Human Handoff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Human Handoff": {
+      "main": [
+        [
+          {
+            "node": "Handoff Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handoff Reply": {
+      "main": [
+        [
+          {
+            "node": "Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Response": {
+      "main": [
+        [
+          {
+            "node": "Send Assistant Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Assistant Reply": {
+      "main": [
+        [
+          {
+            "node": "Log Assistant Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bogota",
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "tags": []
+}
