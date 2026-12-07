@@ -4,7 +4,7 @@ Piloto con WhatsApp Business Platform, n8n, PostgreSQL, Redis, panel React/Vite 
 
 ## Estado
 
-La API y el panel compilan. Las pruebas locales cubren cupos separados, reserva simultánea, códigos de reserva por WhatsApp, permisos de PDF, entrega limitada al aviso, pausa humana y deduplicación de recordatorios. El [estado de implementación](docs/implementation-status.md) indica qué integraciones del VPS siguen pendientes de verificar. Los [tres flujos de n8n](docs/n8n-flows.md) están generados e importados como borradores sin publicar en el servidor.
+La API y el panel compilan. Las pruebas locales cubren cupos separados, reserva simultánea, códigos de reserva por WhatsApp, permisos de PDF, entrega limitada al aviso, pausa humana y deduplicación de recordatorios. El [estado de implementación](docs/implementation-status.md) distingue las pruebas locales de lo observado en el piloto desplegado. El panel publicado ya muestra conversaciones y permite tomar una conversación y encolar respuestas del asesor. El 7 de diciembre de 2026, una respuesta de prueba terminó en `failed`: la ejecución del [flujo de cola de n8n](docs/n8n-flows.md) informó `Authorization failed - please check your credentials` en `Send Staff Text`. No está confirmada la entrega de esa respuesta por WhatsApp.
 
 ## Desarrollo local
 
@@ -18,12 +18,12 @@ Requiere Node.js 22, PostgreSQL y Redis. No use datos de pacientes en este entor
 
 La API local utiliza `DATABASE_URL`, `REDIS_URL`, `WEB_ORIGIN`, `WORKFLOW_SECRET`, `HOST`, `PORT` y `DATA_DIR`. El panel utiliza `VITE_API_BASE`; solo debe contener la URL pública de la API, nunca credenciales. En desarrollo, `/api` se redirige a `http://localhost:3000` mediante Vite.
 
-## Despliegue previsto
+## Despliegue y configuración pendiente
 
 - **Netlify:** `netlify.toml` compila `apps/web` y publica `apps/web/dist`. Configure `VITE_API_BASE` con la URL HTTPS de la API, terminada en `/api`.
 - **VPS:** despliegue la API tras un proxy HTTPS. La API escucha en `127.0.0.1:3000` de forma predeterminada, por lo que PostgreSQL, Redis y los PDF no necesitan exposición pública. Configure `WEB_ORIGIN` con el origen exacto del panel.
 - **PostgreSQL:** `db/001_core.sql` contiene el esquema principal. Verifique la instalación de `pgvector` antes de aplicar `db/002_pgvector.sql`. El tamaño del vector debe corresponder al modelo de embeddings elegido.
-- **n8n:** los tres flujos nuevos están importados como borradores según [el contrato](docs/n8n-flows.md). El disparador muestra seleccionada la credencial OAuth de pruebas para **recibir** WhatsApp. Verifique `OpenAi account` para IA. El nodo de **envío** de WhatsApp requiere además una credencial API key; compruebe si ya existe. Mantenga sin cambios `Dental Appointments`. Los flujos llaman a la API con `X-Workflow-Secret`; el panel usa autenticación de personal. Las plantillas de WhatsApp y Google Calendar deben verificarse antes de activar mensajes salientes.
+- **n8n:** la entrada de WhatsApp y la cola procesaron mensajes de prueba; la cola está publicada y ejecutó un evento `whatsapp.text`. El envío del asesor falló por autenticación de la credencial seleccionada en `Send Staff Text`; revise esa credencial y el ID del número de prueba antes de repetir la prueba. Los JSON del repositorio seleccionan `WhatsApp account`, pero la ejecución observada en el servidor usó `WhatsApp account 2`: compruebe qué versión y credenciales están guardadas en n8n. Consulte [el estado de los flujos](docs/n8n-flows.md). Mantenga sin cambios `Dental Appointments`. Las plantillas de WhatsApp y Google Calendar siguen pendientes de una prueba completa.
 
 ## Seguridad del piloto
 

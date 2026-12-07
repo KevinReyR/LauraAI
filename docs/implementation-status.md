@@ -1,6 +1,6 @@
 # Estado de implementación
 
-## Verificado
+## Verificado localmente durante la implementación inicial
 
 - La carpeta de trabajo estaba vacía al iniciar.
 - Node.js 22, npm 10, Git, Docker CLI, PostgreSQL CLI y SSH están instalados localmente.
@@ -12,7 +12,7 @@
 - El panel muestra incidencias de integración. Para reintentar WhatsApp exige registrar que se comprobó que Meta no entregó el mensaje.
 - Tres flujos n8n generados en `workflows/` e importados al servidor como borradores sin publicar; el editor muestra 28, 33 y 8 nodos. Pasan validación estructural y de expresiones, más casos de comportamiento locales.
 
-## Verificado en el VPS el 7 de diciembre de 2026
+## Verificado en el VPS durante el despliegue inicial del 7 de diciembre de 2026
 
 - API desplegada en `https://api.srv1298580.hstgr.cloud`; salud HTTPS `200` con PostgreSQL y Redis.
 - Pila aislada `sainsa-pilot`: PostgreSQL 17 con `pgvector` 0.8.7 y Redis 8, sin puertos públicos; esquema y datos ficticios aplicados.
@@ -27,13 +27,22 @@
 
 Detalles de despliegue en `docs/vps-deployment.md`.
 
+## Estado observado en el piloto el 7 de diciembre de 2026
+
+- El panel publicado permitió iniciar sesión, ver una conversación de prueba, tomarla para atención humana y enviar una respuesta desde la interfaz. La respuesta se creó como `queued` y terminó en `failed`; esto verifica la ruta panel → API → cola, no la entrega al destinatario.
+- La conversación mostró mensajes entrantes y respuestas previas del asistente con estado `sent`. La captura de pantalla no demuestra por sí sola la recepción final en el teléfono.
+- La cola de n8n está publicada y consumió el evento `whatsapp.text` de esa respuesta. En la ejecución 4639, `Send Staff Text` usó `WhatsApp account 2` y devolvió `Authorization failed - please check your credentials`. El flujo registró el fallo en la API y el panel mostró `failed`.
+- La ejecución general de n8n figuró como `Succeeded` porque el nodo de WhatsApp continúa tras el error y la rama de resultado lo registra. Para comprobar entrega hay que revisar el resultado del nodo y el estado del evento, no solo el estado general de la ejecución.
+- El JSON vigente del repositorio selecciona `WhatsApp account` para `Send Staff Text` (commit `6cdb1ed`), mientras la ejecución observada en n8n usó `WhatsApp account 2`. La configuración publicada en el servidor no coincide con el JSON del repositorio. No se cambió la credencial en n8n ni se reintentó el mensaje fallido durante este diagnóstico.
+
+Las afirmaciones del apartado de despliegue inicial sobre flujos sin publicar, panel limitado a ingreso y ausencia de consumidor describen la verificación anterior a esta prueba; quedaron superadas por las observaciones anteriores.
+
 ## Pendiente de verificar en el servidor
 
 - Apertura, carga y envío de PDF ficticio protegido desde el panel y por WhatsApp.
-- Aplicar `WhatsApp account` a los nodos de envío de los tres borradores importados y confirmar el ID del número exclusivo de pruebas de Meta.
-- Estado del disparador de WhatsApp de la aplicación Meta y recepción con el número de pruebas.
-- Actualizar el despliegue del panel en Netlify con el build que apunta a la API; cambiar `WEB_ORIGIN` desde el origen temporal a `https://sensational-cat-5f1164.netlify.app` y crear la cuenta inicial `reinovalabs@gmail.com`.
-- Vinculación de credenciales y variables restantes, y prueba de los ramales de WhatsApp, Calendar y RAG descritos en `docs/n8n-flows.md`; no hay ningún consumidor activo de la cola de integraciones. Los recordatorios permanecen bloqueados por `SAINSA_REMINDERS_ENABLED=false` hasta aprobación de textos.
+- Verificar en n8n la credencial efectiva de cada nodo de salida y corregir `Send Staff Text` con una credencial válida para el número exclusivo de prueba. Confirmar también `SAINSA_WA_PHONE_ID` y los permisos del token en Meta. Después, enviar un mensaje nuevo de prueba y confirmar su recepción en el teléfono y su estado `sent` en el panel. Revisar el mensaje fallido antes de cualquier reintento para evitar duplicados.
+- Confirmar en la configuración desplegada el estado del disparador de WhatsApp, el origen API del panel, `WEB_ORIGIN` y la cuenta inicial; la operación observada del panel no prueba los valores exactos de esa configuración.
+- Vinculación de credenciales y variables restantes, y prueba de los ramales de WhatsApp, Calendar y RAG descritos en `docs/n8n-flows.md`. Los recordatorios permanecen bloqueados por `SAINSA_REMINDERS_ENABLED=false` hasta aprobación de textos, según la última verificación de configuración.
 - Aprobación por Meta de la plantilla neutral para el aviso de resultados y aprobación por SAINSA de los textos de preparación.
 
 La importación de los borradores se verificó en la interfaz de n8n el 6 de diciembre de 2026. No se modificó el flujo `Dental Appointments`.

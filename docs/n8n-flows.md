@@ -1,11 +1,17 @@
 # Flujos nuevos de n8n para el piloto SAINSA
 
-Estado: tres flujos JSON generados en `workflows/`, validados localmente e **importados como borradores sin publicar** en el servidor de n8n el 6 de diciembre de 2026. El 7 de diciembre, la cola vacía y los recordatorios deshabilitados se ejecutaron manualmente y finalizaron correctamente. Usar únicamente el número y los datos de prueba. No modificar `Dental Appointments`.
+Estado: tres flujos JSON generados en `workflows/`, validados localmente e importados en n8n el 6 de diciembre de 2026. La prueba inicial del 7 de diciembre cubrió la cola vacía y los recordatorios deshabilitados. Más tarde ese día, la cola se publicó y procesó una respuesta del asesor; el envío de WhatsApp falló por autenticación. El estado de publicación de recordatorios no se volvió a comprobar. Usar únicamente el número y los datos de prueba. No modificar `Dental Appointments`.
 
 - [Entrada de WhatsApp y asistente](https://n8n.srv1298580.hstgr.cloud/workflow/A8vSXcgN04NIT-jKRGRW5): 28 nodos visibles en el editor.
 - [Cola WhatsApp, Calendar y RAG](https://n8n.srv1298580.hstgr.cloud/workflow/iqUdkU0mqYelUAZVzID7h): 33 nodos visibles en el editor.
 - [Recordatorios aprobados](https://n8n.srv1298580.hstgr.cloud/workflow/vpclf901ivpkCRa_8rC60): 8 nodos visibles en el editor.
-- Los tres aparecen en el servidor. El disparador de entrada muestra seleccionada `WhatsApp OAuth account 2`. Las demás credenciales siguen pendientes de verificar; la cola y los recordatorios ya llamaron a la API del VPS, pero ningún flujo se ha ejecutado contra Meta o Google Calendar.
+- Los tres aparecen en el servidor. La conversación de prueba muestra mensajes entrantes y respuestas del asistente; la cola registró el fallo de una respuesta humana. La integración con Google Calendar y las demás ramas de salida siguen pendientes de prueba completa.
+
+### Incidencia de salida humana del 7 de diciembre de 2026
+
+En la ejecución 4639 de la cola, el nodo `Send Staff Text` intentó enviar el texto de prueba y devolvió `Authorization failed - please check your credentials`. El nodo tenía seleccionada `WhatsApp account 2`; el JSON actual del repositorio selecciona `WhatsApp account`. El nodo usa `SAINSA_WA_PHONE_ID` como ID del remitente. La API cambió el evento `whatsapp.text` y el mensaje del panel a `failed`. La ejecución general figuró como correcta porque el error del nodo se transforma en un resultado de entrega fallido y se informa a la API.
+
+Revisar en n8n la credencial guardada en el flujo publicado y confirmar token, permisos, cuenta de WhatsApp e ID del número de prueba en Meta. Guardar y publicar la configuración corregida; enviar un mensaje nuevo de prueba y comprobar recepción y estado `sent`. Antes de reintentar el mensaje fallido, confirmar que Meta no lo entregó. Ninguna credencial ni mensaje se modificó durante el diagnóstico.
 
 ## Archivos importables
 
@@ -30,7 +36,7 @@ Para completar la configuración, defina en el entorno de n8n (no en los JSON):
 
 En la **API**, `SAINSA_REMINDERS_ENABLED` permanece en `false` hasta la aprobación del contenido. El endpoint encola citas confirmadas para las próximas 23 a 25 horas, con consentimiento registrado, una sola vez por cita y horario.
 
-Los JSON usan `WhatsApp OAuth account 2` en el disparador y `WhatsApp account` para todos los envíos, según la elección expresa de SAINSA. `WhatsApp account 2` no debe usarse. Los nodos de OpenAI y Calendar usan `OpenAi account` y `Google Calendar account`. Algunas otras credenciales conservan `SELECT_IN_N8N` y requieren vinculación en el editor. Compruebe también que la instancia permite leer las variables de entorno desde expresiones `$env`.
+Los JSON usan `WhatsApp OAuth account 2` en el disparador y `WhatsApp account` para todos los envíos, según la elección expresa de SAINSA. La ejecución 4639 demuestra que el flujo publicado aún tenía `WhatsApp account 2` en `Send Staff Text`; no asumir que los JSON reflejan las credenciales efectivas del servidor. Los nodos de OpenAI y Calendar usan `OpenAi account` y `Google Calendar account`. Algunas otras credenciales conservan `SELECT_IN_N8N` y requieren vinculación en el editor. Compruebe también que la instancia permite leer las variables de entorno desde expresiones `$env`.
 
 ## Credenciales y canales
 
@@ -66,13 +72,13 @@ Los JSON usan `WhatsApp OAuth account 2` en el disparador y `WhatsApp account` p
 
 Cada hora llama `POST /api/integration/reminders/enqueue`, que responde sin encolar mientras `SAINSA_REMINDERS_ENABLED` no sea `true`. Si está habilitado, reclama exclusivamente eventos `whatsapp.appointment.reminder`, envía la plantilla aprobada por WhatsApp y registra el resultado en la cola. La cola general excluye estos eventos. La plantilla debe contener el recordatorio y las indicaciones de preparación aprobadas por SAINSA; el flujo no compone instrucciones clínicas.
 
-## Secuencia de prueba antes de publicar
+## Secuencia de prueba y verificación
 
 1. Confirmar conexión vigente de WhatsApp OAuth de entrada, API key de salida, OpenAI y Calendar. Comprobar PostgreSQL, Redis y extensión `pgvector` en el VPS; aplicar `db/001_core.sql` y después `db/002_pgvector.sql`.
 2. Crear los dos calendarios de prueba y seleccionar sus IDs en el flujo nuevo. Configurar dominio HTTPS de API y origen HTTPS del panel.
-3. Los tres JSON ya se importaron como flujos nuevos **sin publicar**. Vincular cada credencial y probar cada rama manualmente con celular, cita, contenido y PDF ficticios. Comprobar entrada duplicada, cupo agotado, transferencia humana, recordatorio único, solicitud de todos los PDF y fallo ambiguo de envío.
-4. Revisar plantilla de aviso y textos de preparación con SAINSA. Solo entonces publicar los flujos de prueba. Mantener el número exclusivo de pruebas.
+3. Comparar los nodos guardados y publicados en n8n con los JSON del repositorio. Vincular cada credencial y probar cada rama con celular, cita, contenido y PDF ficticios. Comprobar entrada duplicada, cupo agotado, transferencia humana, recordatorio único, solicitud de todos los PDF y fallo ambiguo de envío.
+4. Revisar plantilla de aviso y textos de preparación con SAINSA antes de habilitar esas ramas. Mantener el número exclusivo de pruebas.
 
 ## Datos pendientes para la prueba completa
 
-La URL HTTPS de la API, el modelo de respuesta `gpt-4o-mini` y `pgvector` ya están configurados en el VPS. SAINSA eligió `WhatsApp account` para la salida; esta credencial pasó la prueba de conexión en n8n, pero aún faltan el ID del número exclusivo de prueba, los IDs de dos calendarios de prueba, la plantilla de aviso de resultados aprobada por Meta y el contenido de recordatorios aprobado por SAINSA. El modelo de embeddings debe generar vectores de 1536 dimensiones. Los borradores importados en n8n todavía requieren aplicar la nueva selección de credencial.
+La URL HTTPS de la API, el modelo de respuesta `gpt-4o-mini` y `pgvector` ya estaban configurados en el VPS durante el despliegue inicial. SAINSA eligió `WhatsApp account` para la salida; esta credencial pasó la prueba de conexión entonces, pero la ejecución posterior usó `WhatsApp account 2` y falló. Faltan por confirmar el ID del número exclusivo de prueba, los IDs de dos calendarios de prueba, la plantilla de aviso de resultados aprobada por Meta y el contenido de recordatorios aprobado por SAINSA. El modelo de embeddings debe generar vectores de 1536 dimensiones.
