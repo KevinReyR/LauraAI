@@ -32,7 +32,7 @@ const items = [
     phoneNumberId:expr('$env.SAINSA_WA_PHONE_ID'),
     recipientPhoneNumber:expr("$('Reminder Event').first().json.payload.to"),
     template:expr('$env.SAINSA_REMINDER_TEMPLATE')
-  },200,{credentials:{whatsAppApi:{id:'SELECT_IN_N8N',name:'SAINSA WhatsApp API key'}},
+  },200,{credentials:{whatsAppApi:{id:'S9LY8NpylUyaqcPm',name:'WhatsApp account'}},
        onError:'continueRegularOutput'}),
   code('Reminder Delivery Result',
     "const r=$input.first().json; const error=r.error; return [{json:{success:!error,externalId:r.messages?.[0]?.id||null,error:error?String(error.message||error).slice(0,400):null}}];",420),

@@ -38,7 +38,7 @@ const safeQuestion = "String($('Bot Gate').first().json.body).replace(/[0-9]{8,}
 const wa = (name, parameters, x, y, extra={}) => node(name,'n8n-nodes-base.whatsApp',1.1,{
   resource:'message',phoneNumberId:expr('$env.SAINSA_WA_PHONE_ID'),
   ...parameters
-},x,y,{credentials:{whatsAppApi:{id:'SELECT_IN_N8N',name:'SAINSA WhatsApp API key'}},...extra});
+},x,y,{credentials:{whatsAppApi:{id:'S9LY8NpylUyaqcPm',name:'WhatsApp account'}},...extra});
 const calendar = (name, parameters, x, y, extra={}) => node(name,'n8n-nodes-base.googleCalendar',1.3,{
   resource:'event',calendar:{mode:'id',value:expr("$('Calendar Appointment').first().json.appointment.kind === 'sede' ? $env.SAINSA_CALENDAR_SEDE : $env.SAINSA_CALENDAR_DOMICILIO")},
   ...parameters

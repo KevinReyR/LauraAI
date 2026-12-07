@@ -363,8 +363,8 @@
       },
       "credentials": {
         "whatsAppApi": {
-          "id": "SELECT_IN_N8N",
-          "name": "SAINSA WhatsApp API key"
+          "id": "S9LY8NpylUyaqcPm",
+          "name": "WhatsApp account"
         }
       },
       "onError": "continueRegularOutput"
@@ -447,8 +447,8 @@
       },
       "credentials": {
         "whatsAppApi": {
-          "id": "SELECT_IN_N8N",
-          "name": "SAINSA WhatsApp API key"
+          "id": "S9LY8NpylUyaqcPm",
+          "name": "WhatsApp account"
         }
       },
       "onError": "continueRegularOutput"
@@ -472,8 +472,8 @@
       },
       "credentials": {
         "whatsAppApi": {
-          "id": "SELECT_IN_N8N",
-          "name": "SAINSA WhatsApp API key"
+          "id": "S9LY8NpylUyaqcPm",
+          "name": "WhatsApp account"
         }
       },
       "onError": "continueRegularOutput"

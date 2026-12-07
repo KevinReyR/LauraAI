@@ -1,7 +1,9 @@
 export type Role = 'administracion' | 'recepcion' | 'gerencia' | 'auxiliar';
 export type Staff = { id: string; email: string; display_name: string; role: Role };
 
-const base = import.meta.env.VITE_API_BASE || '/api';
+const base = import.meta.env.VITE_API_BASE || (import.meta.env.PROD
+  ? 'https://api.srv1298580.hstgr.cloud/api'
+  : '/api');
 
 export async function request<T>(token: string | null, path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);

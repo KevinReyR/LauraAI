@@ -30,7 +30,7 @@ Para completar la configuración, defina en el entorno de n8n (no en los JSON):
 
 En la **API**, `SAINSA_REMINDERS_ENABLED` permanece en `false` hasta la aprobación del contenido. El endpoint encola citas confirmadas para las próximas 23 a 25 horas, con consentimiento registrado, una sola vez por cita y horario.
 
-Los JSON contienen identificadores de credencial `SELECT_IN_N8N` a propósito. En n8n seleccione `WhatsApp OAuth account 2` en el disparador, `OpenAi account` en las llamadas a OpenAI, `Google Calendar account` en los nodos de agenda y una **credencial API key de WhatsApp** en los nodos de salida. El nombre de esta última y su conexión deben verificarse en el servidor. Compruebe también que la instancia permite leer las variables de entorno desde expresiones `$env`.
+Los JSON usan `WhatsApp OAuth account 2` en el disparador y `WhatsApp account` para todos los envíos, según la elección expresa de SAINSA. `WhatsApp account 2` no debe usarse. Los nodos de OpenAI y Calendar usan `OpenAi account` y `Google Calendar account`. Algunas otras credenciales conservan `SELECT_IN_N8N` y requieren vinculación en el editor. Compruebe también que la instancia permite leer las variables de entorno desde expresiones `$env`.
 
 ## Credenciales y canales
 
@@ -75,4 +75,4 @@ Cada hora llama `POST /api/integration/reminders/enqueue`, que responde sin enco
 
 ## Datos pendientes para la prueba completa
 
-La URL HTTPS de la API, el modelo de respuesta `gpt-4o-mini` y `pgvector` ya están configurados en el VPS. Aún faltan el ID del número exclusivo de prueba, una credencial API key válida y confirmada para ese número, los IDs de dos calendarios de prueba, la plantilla de aviso de resultados aprobada por Meta y el contenido de recordatorios aprobado por SAINSA. El modelo de embeddings debe generar vectores de 1536 dimensiones.
+La URL HTTPS de la API, el modelo de respuesta `gpt-4o-mini` y `pgvector` ya están configurados en el VPS. SAINSA eligió `WhatsApp account` para la salida; esta credencial pasó la prueba de conexión en n8n, pero aún faltan el ID del número exclusivo de prueba, los IDs de dos calendarios de prueba, la plantilla de aviso de resultados aprobada por Meta y el contenido de recordatorios aprobado por SAINSA. El modelo de embeddings debe generar vectores de 1536 dimensiones. Los borradores importados en n8n todavía requieren aplicar la nueva selección de credencial.

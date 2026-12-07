@@ -22,15 +22,17 @@
 - `OpenAi account` pasó la prueba de conexión; `Google Calendar account` figura conectada; `WhatsApp OAuth account 2` pasó y conserva el client ID indicado. La credencial de envío `WhatsApp account 2` falla con `Invalid access token`. Otra credencial, `WhatsApp account`, pasa, pero su correspondencia con el número de pruebas no está confirmada.
 - La clave SSH temporal del despliegue se revocó del VPS y Hostinger, y se eliminaron las copias privadas locales.
 - `netlify.toml` deja preparado el build y la URL HTTPS de la API para publicar el panel.
+- El código se publicó en `main` de `KevinReyR/LauraAI` (commit `008c7e0`). El panel se publicó manualmente en `https://sensational-cat-5f1164.netlify.app/`; se verificó la pantalla de ingreso, pero la versión publicada aún tiene el origen API relativo y requiere un nuevo despliegue con el build actualizado.
+- SAINSA indicó `reinovalabs@gmail.com` para la primera cuenta administrativa y eligió `WhatsApp account` para envíos. La cuenta aún no se ha creado en el VPS. La prueba repetida de `WhatsApp account 2` aún falla con `Invalid access token`; no se usará.
 
 Detalles de despliegue en `docs/vps-deployment.md`.
 
 ## Pendiente de verificar en el servidor
 
 - Apertura, carga y envío de PDF ficticio protegido desde el panel y por WhatsApp.
-- Confirmar el número de pruebas de Meta, la credencial de envío correcta y actualizar el token inválido si se usará `WhatsApp account 2`.
+- Aplicar `WhatsApp account` a los nodos de envío de los tres borradores importados y confirmar el ID del número exclusivo de pruebas de Meta.
 - Estado del disparador de WhatsApp de la aplicación Meta y recepción con el número de pruebas.
-- Dominio y despliegue del panel en Netlify; cambiar `WEB_ORIGIN` desde el origen temporal.
+- Actualizar el despliegue del panel en Netlify con el build que apunta a la API; cambiar `WEB_ORIGIN` desde el origen temporal a `https://sensational-cat-5f1164.netlify.app` y crear la cuenta inicial `reinovalabs@gmail.com`.
 - Vinculación de credenciales y variables restantes, y prueba de los ramales de WhatsApp, Calendar y RAG descritos en `docs/n8n-flows.md`; no hay ningún consumidor activo de la cola de integraciones. Los recordatorios permanecen bloqueados por `SAINSA_REMINDERS_ENABLED=false` hasta aprobación de textos.
 - Aprobación por Meta de la plantilla neutral para el aviso de resultados y aprobación por SAINSA de los textos de preparación.
 
