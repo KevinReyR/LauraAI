@@ -28,13 +28,13 @@ Para completar la configuración, defina en el entorno de n8n (no en los JSON):
 | `SAINSA_API_BASE` | URL HTTPS de la API sin `/api` final |
 | `SAINSA_WORKFLOW_SECRET` | El mismo `WORKFLOW_SECRET` de la API |
 | `SAINSA_WA_PHONE_ID` | ID del número de prueba de Meta |
-| `SAINSA_CALENDAR_SEDE` | ID del calendario de prueba para citas en sede |
-| `SAINSA_CALENDAR_DOMICILIO` | ID del calendario de prueba para domicilios |
 | `SAINSA_RESULT_TEMPLATE` | Nombre e idioma de la plantilla aprobada, formato `nombre|es_CO` |
 | `SAINSA_OPENAI_MODEL` | Opcional; por defecto `gpt-4o-mini` |
 | `SAINSA_REMINDER_TEMPLATE` | Plantilla de recordatorio y preparación aprobada por SAINSA y Meta, formato `nombre|es_CO` |
 
 En la **API**, `SAINSA_REMINDERS_ENABLED` permanece en `false` hasta la aprobación del contenido. El endpoint encola citas confirmadas para las próximas 23 a 25 horas, con consentimiento registrado, una sola vez por cita y horario.
+
+Los cuatro nodos de Google Calendar de la cola publicada el 9 de diciembre de 2026 usan estos calendarios de prueba directamente según `appointment.kind`: sede `73b6dd92334b25014358b8646d234f46865d5e1593ff7a3ef693650bd100c820@group.calendar.google.com` y domicilios `8838229b1b3bef1ca1eee5ef3824839226e60df6fe07b19e2061be54fab7416c@group.calendar.google.com`. La credencial `Google Calendar account` mostró ambos nombres en el selector de n8n; sus IDs y zona horaria de Colombia se confirmaron en Google Calendar. Falta una prueba de creación, actualización y cancelación de eventos de extremo a extremo.
 
 Los JSON usan `WhatsApp OAuth account 2` en el disparador y `WhatsApp account` para todos los envíos, según la elección expresa de SAINSA. La ejecución 4639 demuestra que el flujo publicado aún tenía `WhatsApp account 2` en `Send Staff Text`; no asumir que los JSON reflejan las credenciales efectivas del servidor. Los nodos de OpenAI y Calendar usan `OpenAi account` y `Google Calendar account`. Algunas otras credenciales conservan `SELECT_IN_N8N` y requieren vinculación en el editor. Compruebe también que la instancia permite leer las variables de entorno desde expresiones `$env`.
 

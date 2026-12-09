@@ -35,12 +35,17 @@ const openai = (name, path, payload, x, y) => node(name,'n8n-nodes-base.httpRequ
   sendBody:true,specifyBody:'json',jsonBody:expr('JSON.stringify('+payload+')'),options:{}
 },x,y,{credentials:{openAiApi:{id:'SELECT_IN_N8N',name:'OpenAi account'}}});
 const safeQuestion = "String($('Bot Gate').first().json.body).replace(/[0-9]{8,}/g,'[celular]').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}/g,'[correo]')";
+const pilotCalendars = {
+  sede: '73b6dd92334b25014358b8646d234f46865d5e1593ff7a3ef693650bd100c820@group.calendar.google.com',
+  domicilio: '8838229b1b3bef1ca1eee5ef3824839226e60df6fe07b19e2061be54fab7416c@group.calendar.google.com'
+};
+const pilotCalendarRoute = expr(`$('Calendar Appointment').first().json.appointment.kind === 'sede' ? '${pilotCalendars.sede}' : '${pilotCalendars.domicilio}'`);
 const wa = (name, parameters, x, y, extra={}) => node(name,'n8n-nodes-base.whatsApp',1.1,{
   resource:'message',phoneNumberId:expr('$env.SAINSA_WA_PHONE_ID'),
   ...parameters
 },x,y,{credentials:{whatsAppApi:{id:'S9LY8NpylUyaqcPm',name:'WhatsApp account'}},...extra});
 const calendar = (name, parameters, x, y, extra={}) => node(name,'n8n-nodes-base.googleCalendar',1.3,{
-  resource:'event',calendar:{mode:'id',value:expr("$('Calendar Appointment').first().json.appointment.kind === 'sede' ? $env.SAINSA_CALENDAR_SEDE : $env.SAINSA_CALENDAR_DOMICILIO")},
+  resource:'event',calendar:{mode:'id',value:pilotCalendarRoute},
   ...parameters
 },x,y,{credentials:{googleCalendarOAuth2Api:{id:'SELECT_IN_N8N',name:'Google Calendar account'}},...extra});
 const links = {};

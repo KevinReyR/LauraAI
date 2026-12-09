@@ -203,7 +203,7 @@
         "resource": "event",
         "calendar": {
           "mode": "id",
-          "value": "={{ $('Calendar Appointment').first().json.appointment.kind === 'sede' ? $env.SAINSA_CALENDAR_SEDE : $env.SAINSA_CALENDAR_DOMICILIO }}"
+          "value": "={{ $('Calendar Appointment').first().json.appointment.kind === 'sede' ? '73b6dd92334b25014358b8646d234f46865d5e1593ff7a3ef693650bd100c820@group.calendar.google.com' : '8838229b1b3bef1ca1eee5ef3824839226e60df6fe07b19e2061be54fab7416c@group.calendar.google.com' }}"
         },
         "operation": "get",
         "eventId": "={{ $('Event').first().json.payload.calendarEventId }}"
@@ -268,7 +268,7 @@
         "resource": "event",
         "calendar": {
           "mode": "id",
-          "value": "={{ $('Calendar Appointment').first().json.appointment.kind === 'sede' ? $env.SAINSA_CALENDAR_SEDE : $env.SAINSA_CALENDAR_DOMICILIO }}"
+          "value": "={{ $('Calendar Appointment').first().json.appointment.kind === 'sede' ? '73b6dd92334b25014358b8646d234f46865d5e1593ff7a3ef693650bd100c820@group.calendar.google.com' : '8838229b1b3bef1ca1eee5ef3824839226e60df6fe07b19e2061be54fab7416c@group.calendar.google.com' }}"
         },
         "operation": "create",
         "start": "={{ $('Calendar Appointment').first().json.appointment.starts_at }}",
@@ -301,7 +301,7 @@
         "resource": "event",
         "calendar": {
           "mode": "id",
-          "value": "={{ $('Calendar Appointment').first().json.appointment.kind === 'sede' ? $env.SAINSA_CALENDAR_SEDE : $env.SAINSA_CALENDAR_DOMICILIO }}"
+          "value": "={{ $('Calendar Appointment').first().json.appointment.kind === 'sede' ? '73b6dd92334b25014358b8646d234f46865d5e1593ff7a3ef693650bd100c820@group.calendar.google.com' : '8838229b1b3bef1ca1eee5ef3824839226e60df6fe07b19e2061be54fab7416c@group.calendar.google.com' }}"
         },
         "operation": "update",
         "eventId": "={{ $('Event').first().json.payload.calendarEventId }}",
@@ -332,7 +332,7 @@
         "resource": "event",
         "calendar": {
           "mode": "id",
-          "value": "={{ $('Calendar Appointment').first().json.appointment.kind === 'sede' ? $env.SAINSA_CALENDAR_SEDE : $env.SAINSA_CALENDAR_DOMICILIO }}"
+          "value": "={{ $('Calendar Appointment').first().json.appointment.kind === 'sede' ? '73b6dd92334b25014358b8646d234f46865d5e1593ff7a3ef693650bd100c820@group.calendar.google.com' : '8838229b1b3bef1ca1eee5ef3824839226e60df6fe07b19e2061be54fab7416c@group.calendar.google.com' }}"
         },
         "operation": "delete",
         "eventId": "={{ $('Event').first().json.payload.calendarEventId }}"
