@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { ArrowRight, BookOpen, CalendarBlank, ChartBar, ChatCircleDots, ClipboardText, FilePdf, List, Plugs, ShieldCheck, SignOut, UserGear, Users, X } from '@phosphor-icons/react';
 import { client, request, type Role, type Staff } from './api';
 import Conversations from './views/Conversations';
 import Contacts from './views/Contacts';
@@ -14,6 +15,26 @@ const labels: Record<View,string> = {
   contenido: 'Contenido', resultados: 'Resultados', integraciones: 'Integraciones', usuarios: 'Usuarios',
   auditoria: 'Auditoría', reportes: 'Reportes'
 };
+const icons = {conversaciones:ChatCircleDots,contactos:Users,agenda:CalendarBlank,contenido:BookOpen,resultados:FilePdf,integraciones:Plugs,usuarios:UserGear,auditoria:ClipboardText,reportes:ChartBar};
+const descriptions: Record<View,string> = {
+  conversaciones:'Atiende mensajes y coordina la intervención humana.',
+  contactos:'Consulta pacientes, autorizaciones y seguimiento.',
+  agenda:'Gestiona citas en sede y servicios a domicilio.',
+  contenido:'Actualiza servicios, sedes y conocimiento del asistente.',
+  resultados:'Prepara archivos protegidos y avisos de entrega.',
+  integraciones:'Revisa incidencias de los servicios conectados.',
+  usuarios:'Administra el acceso del equipo.',
+  auditoria:'Consulta el registro de acciones relevantes.',
+  reportes:'Consulta el estado de la operación.'
+};
+const navigationGroups: {label:string;items:View[]}[] = [
+  {label:'OPERACIÓN',items:['conversaciones','agenda','contactos','resultados']},
+  {label:'ADMINISTRACIÓN',items:['contenido','integraciones','usuarios','auditoria','reportes']}
+];
+
+function Brand() {
+  return <div className="brand"><span className="brand-mark" aria-hidden="true"><span className="brand-mark-core" /></span><span className="brand-wordmark"><strong>SAINSA</strong><small>Gestión del asistente</small></span></div>;
+}
 
 function allowed(view: View, role: Role): boolean {
   if (view === 'resultados') return role === 'recepcion' || role === 'auxiliar';
@@ -40,19 +61,26 @@ function Login({ onLogin }: {onLogin:(token:string,user:Staff)=>void}) {
     finally { setBusy(false); }
   }
   return <main className="login-layout">
-    <div className="login-brand"><span className="brand-mark">S</span><span>SAINSA</span></div>
-    <section className="login-panel">
-      <p className="eyebrow">Sistema de gestión</p>
-      <h1>Accede al asistente</h1>
-      <p className="muted">Conversaciones, agenda, contenido y resultados en un mismo lugar.</p>
-      <form onSubmit={submit} className="stack gap-lg">
-        <label>Correo institucional<input type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required /></label>
-        <label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required /></label>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>{busy ? 'Ingresando…' : 'Ingresar'}</button>
-      </form>
+    <section className="login-story" aria-label="SAINSA">
+      <Brand />
+      <div className="login-story-main"><span className="story-rule" /><h1>La atención, en buenas manos.</h1><p>Un espacio para acompañar cada conversación, organizar la agenda y entregar resultados con cuidado.</p></div>
+      <div className="story-flow" aria-hidden="true"><div><span>01</span><ChatCircleDots size={21} /><strong>Conversaciones</strong></div><div><span>02</span><CalendarBlank size={21} /><strong>Agenda</strong></div><div><span>03</span><FilePdf size={21} /><strong>Resultados</strong></div></div>
+      <p className="story-foot">SAINSA · Entorno piloto</p>
     </section>
-    <p className="login-note">Entorno piloto · Utiliza únicamente datos ficticios</p>
+    <section className="login-entry"><div className="login-mobile-brand"><Brand /></div>
+    <div className="login-panel">
+      <div className="login-panel-icon"><ShieldCheck size={23} weight="duotone" /></div>
+      <h2>Bienvenido de nuevo</h2>
+      <p className="login-helper">Ingresa con tu cuenta del equipo para continuar.</p>
+      <form onSubmit={submit} className="stack gap-lg">
+        <label>Correo institucional<input type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} placeholder="nombre@laboratorio.com" required /></label>
+        <label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Ingresa tu contraseña" required /></label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="primary login-submit" disabled={busy}>{busy ? 'Ingresando…' : 'Ingresar al portal'} {!busy&&<ArrowRight size={18} weight="bold" />}</button>
+      </form>
+      <p className="login-support">¿Necesitas acceso? Contacta a la persona administradora de SAINSA.</p>
+    </div>
+    <p className="login-note"><span className="live-dot" /> Piloto de pruebas · Usa únicamente datos ficticios</p></section>
   </main>;
 }
 
@@ -72,26 +100,34 @@ export default function App() {
     setToken(null); setUser(null);
   }
   return <div className="app-shell">
+    <a className="skip-link" href="#main-content">Saltar al contenido</a>
+    {menuOpen&&<button className="sidebar-backdrop" aria-label="Cerrar menú" onClick={()=>setMenuOpen(false)} />}
     <aside className={`sidebar ${menuOpen?'sidebar-open':''}`}>
       <div className="sidebar-top">
-        <div className="brand"><span className="brand-mark">S</span><span><strong>SAINSA</strong><small>Asistente virtual</small></span></div>
-        <span className="pilot-tag">PILOTO</span>
+        <Brand />
+        <span className="pilot-tag"><span className="live-dot" /> PILOTO</span>
       </div>
       <nav aria-label="Secciones" className="sidebar-nav">
-        {navigation.map(item=><button key={item} className={view===item?'nav-item active':'nav-item'} onClick={()=>{setView(item);setMenuOpen(false)}}>{labels[item]}</button>)}
+        {navigationGroups.map(group=>{
+          const entries=group.items.filter(item=>navigation.includes(item));
+          return entries.length?<div className="nav-group" key={group.label}><p className="nav-group-label">{group.label}</p>{entries.map(item=>{
+            const Icon=icons[item];
+            return <button key={item} className={view===item?'nav-item active':'nav-item'} aria-current={view===item?'page':undefined} onClick={()=>{setView(item);setMenuOpen(false)}}><Icon size={19} weight={view===item?'fill':'regular'} /><span>{labels[item]}</span></button>;
+          })}</div>:null;
+        })}
       </nav>
       <div className="sidebar-foot">
         <div className="user-block"><span className="avatar">{user.display_name.charAt(0).toUpperCase()}</span><span><strong>{user.display_name}</strong><small>{labelsByRole[user.role]}</small></span></div>
-        <button className="text-button" onClick={logout}>Cerrar sesión</button>
+        <button className="logout-button" onClick={logout}><SignOut size={17} /> Cerrar sesión</button>
       </div>
     </aside>
     <div className="main-area">
       <header className="topbar">
-        <button className="menu-button" aria-label="Abrir menú" onClick={()=>setMenuOpen(!menuOpen)}>☰</button>
-        <div><span className="topbar-kicker">Operación SAINSA</span><h1>{labels[view]}</h1></div>
-        <span className="environment-badge">Datos de prueba</span>
+        <button className="menu-button" aria-label={menuOpen?'Cerrar menú':'Abrir menú'} aria-expanded={menuOpen} onClick={()=>setMenuOpen(!menuOpen)}>{menuOpen?<X size={22}/>:<List size={22}/>}</button>
+        <div className="topbar-title"><div className="breadcrumb">Portal de gestión <span>/</span> {labels[view]}</div><h1>{labels[view]}</h1><p>{descriptions[view]}</p></div>
+        <span className="environment-badge"><span className="live-dot" /> Datos de prueba</span>
       </header>
-      <main className="workspace">
+      <main className="workspace" id="main-content">
         {view==='conversaciones' && <Conversations api={api} role={user.role} />}
         {view==='contactos' && <Contacts api={api} role={user.role} />}
         {view==='agenda' && <Agenda api={api} role={user.role} />}
@@ -99,7 +135,7 @@ export default function App() {
         {view==='resultados' && <Results api={api} />}
         {view==='integraciones' && <Operations api={api} />}
         {(view==='usuarios' || view==='auditoria') && <Admin api={api} mode={view} />}
-        {view==='reportes' && <section className="empty-state"><h2>Reportes en la segunda etapa</h2><p>El piloto registra los eventos operativos que alimentarán el tablero y las exportaciones a Excel.</p></section>}
+        {view==='reportes' && <section className="empty-state report-placeholder"><ChartBar size={32} weight="duotone" /><h2>Reportes en la segunda etapa</h2><p>El piloto ya registra eventos operativos. El tablero y las exportaciones a Excel se incorporarán en la siguiente etapa.</p></section>}
       </main>
     </div>
   </div>;

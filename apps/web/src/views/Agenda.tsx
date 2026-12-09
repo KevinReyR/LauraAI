@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { CalendarBlank } from '@phosphor-icons/react';
 import type { Api, Role } from '../api';
 
 type Contact = {id:string;full_name:string;phone_e164:string};
@@ -93,10 +94,9 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
     <div className="intro-row"><p>La agenda del sistema define los cupos. Google Calendar refleja los cambios y muestra el estado de sincronización.</p><span className="subtle-badge">Zona horaria: Bogotá</span></div>
     <section className="panel padded">
       <div className="panel-heading"><div><p className="eyebrow">Próximas</p><h2>Citas y domicilios</h2></div><span className="count">{appointments.filter(a=>a.status==='confirmed').length}</span></div>
-      <div className="table-wrap"><table><thead><tr><th>Paciente</th><th>Servicio</th><th>Tipo</th><th>Horario</th><th>Calendar</th><th></th></tr></thead><tbody>
+      {!appointments.length?<div className="agenda-empty"><CalendarBlankIcon /><strong>Aún no hay citas registradas</strong><p>Cuando confirmes una cita o domicilio, aparecerá aquí con el estado de sincronización.</p></div>:<div className="table-wrap"><table><thead><tr><th>Paciente</th><th>Servicio</th><th>Tipo</th><th>Horario</th><th>Calendar</th><th></th></tr></thead><tbody>
         {appointments.map(item=><tr key={item.id} className={item.status==='cancelled'?'dimmed':''}><td><strong>{item.full_name}</strong></td><td>{item.service_name||'Sin especificar'}</td><td>{item.kind==='sede'?item.location_name||'Sede':'Domicilio'}</td><td>{showDate(item.starts_at)}<small>{item.status==='cancelled'?'Cancelada':'Confirmada'}</small></td><td><span className={`tiny-status ${item.sync_state==='synced'?'ok':'pending'}`}>{item.sync_state}</span></td><td>{canEdit&&item.status==='confirmed'&&<div className="row gap-sm"><button className="text-button" onClick={()=>{setRescheduleId(item.id);setKind(item.kind as 'sede'|'domicilio');setServiceId(item.service_id||'');window.scrollTo({top:0,behavior:'smooth'})}}>Mover</button><button className="text-button danger" onClick={()=>cancel(item.id)}>Cancelar</button></div>}</td></tr>)}
-        {!appointments.length && <tr><td colSpan={6} className="empty-cell">La agenda comienza vacía.</td></tr>}
-      </tbody></table></div>
+      </tbody></table></div>}
     </section>
     {canEdit && <div className="two-column agenda-forms">
       <section className="panel padded">
@@ -125,4 +125,6 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
     {error&&<p className="error" role="alert">{error}</p>}
   </div>;
 }
+
+function CalendarBlankIcon() { return <span className="agenda-empty-icon" aria-hidden="true"><CalendarBlank size={21} weight="duotone" /></span>; }
 

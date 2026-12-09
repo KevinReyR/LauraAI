@@ -13,10 +13,13 @@ export default function Conversations({api,role}:{api:Api;role:Role}) {
   const [selected,setSelected] = useState<string|null>(null);
   const [detail,setDetail] = useState<Detail|null>(null);
   const [query,setQuery] = useState('');
+  const [filter,setFilter] = useState<'all'|'human'|'bot'>('all');
   const [reply,setReply] = useState('');
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
   const canManage = role==='administracion' || role==='recepcion';
+  const filteredItems = items.filter(item=>filter==='all'||item.mode===filter);
+  const humanCount = items.filter(item=>item.mode==='human').length;
 
   async function refresh() {
     const result = await api.get<{items:Conversation[]}>(`/conversations?q=${encodeURIComponent(query)}`);
@@ -62,23 +65,28 @@ export default function Conversations({api,role}:{api:Api;role:Role}) {
     finally { setBusy(false); }
   }
 
-  return <div className="inbox-layout">
+  return <div className={`inbox-layout ${detail?'has-selection':''}`}>
     <section className="inbox-list panel">
       <div className="panel-heading"><div><p className="eyebrow">Atención</p><h2>Bandeja</h2></div><span className="count">{items.length}</span></div>
       <input className="search" placeholder="Buscar nombre o celular" value={query} onChange={e=>setQuery(e.target.value)} aria-label="Buscar conversaciones" />
+      <div className="inbox-filters" role="group" aria-label="Filtrar conversaciones">
+        <button className={filter==='all'?'active':''} aria-pressed={filter==='all'} onClick={()=>setFilter('all')}>Todas <span>{items.length}</span></button>
+        <button className={filter==='human'?'active':''} aria-pressed={filter==='human'} onClick={()=>setFilter('human')}>Con asesor <span>{humanCount}</span></button>
+        <button className={filter==='bot'?'active':''} aria-pressed={filter==='bot'} onClick={()=>setFilter('bot')}>Asistente</button>
+      </div>
       <div className="thread-list">
-        {items.map(item=><button key={item.id} className={`thread ${selected===item.id?'selected':''}`} onClick={()=>choose(item.id)}>
+        {filteredItems.map(item=><button key={item.id} className={`thread ${selected===item.id?'selected':''}`} aria-pressed={selected===item.id} onClick={()=>choose(item.id)}>
           <span className="thread-avatar">{item.full_name.charAt(0).toUpperCase()}</span>
           <span className="thread-content"><span className="thread-title">{item.full_name}</span><span className="thread-preview">{item.last_message || 'Sin mensajes'}</span></span>
           <span className={`mode-dot ${item.mode}`} title={item.mode==='human'?'Intervención humana':'Asistente activo'} />
         </button>)}
-        {!items.length && <p className="muted empty-small">No hay conversaciones.</p>}
+        {!filteredItems.length && <p className="muted empty-small">{query?'No encontramos conversaciones con esa búsqueda.':filter==='all'?'Las nuevas conversaciones aparecerán aquí.':'No hay conversaciones en este estado.'}</p>}
       </div>
     </section>
     <section className="conversation panel">
       {!detail ? <div className="empty-state"><h2>Selecciona una conversación</h2><p>Consulta el historial y toma el chat cuando necesites intervenir.</p></div> : <>
         <div className="conversation-head">
-          <div><h2>{detail.conversation.full_name}</h2><p className="muted">{detail.conversation.phone_e164}</p></div>
+          <div><button className="inbox-back" onClick={()=>{setSelected(null);setDetail(null)}}>← Volver a la bandeja</button><h2>{detail.conversation.full_name}</h2><p className="muted">{detail.conversation.phone_e164}</p></div>
           <div className="row gap-sm"><span className={`status ${detail.conversation.mode}`}>{detail.conversation.mode==='human'?'Asesor humano':'Asistente activo'}</span></div>
         </div>
         <div className="conversation-actions">
@@ -88,8 +96,9 @@ export default function Conversations({api,role}:{api:Api;role:Role}) {
         <div className="message-list">
           {detail.messages.map(message=><div key={message.id} className={`message ${message.direction}`}>
             <p>{message.body || (message.kind==='document'?'Documento enviado':'Mensaje sin texto')}</p>
-            <small>{new Date(message.created_at).toLocaleString('es-CO')} · {message.delivery_status}</small>
+            <small>{new Date(message.created_at).toLocaleString('es-CO',{timeZone:'America/Bogota'})} · {deliveryLabel(message.delivery_status)}</small>
           </div>)}
+          {!detail.messages.length && <p className="empty-message">Esta conversación aún no tiene mensajes.</p>}
         </div>
         {canManage && detail.conversation.mode==='human' && <form className="composer" onSubmit={send}>
           <input value={reply} onChange={e=>setReply(e.target.value)} placeholder="Escribe una respuesta" aria-label="Respuesta" />
@@ -99,6 +108,10 @@ export default function Conversations({api,role}:{api:Api;role:Role}) {
       {error && <p className="error inbox-error" role="alert">{error}</p>}
     </section>
   </div>;
+}
+
+function deliveryLabel(status:string):string {
+  return ({received:'Recibido',sent:'Enviado',delivered:'Entregado',read:'Leído',failed:'Fallido',pending:'Pendiente'} as Record<string,string>)[status]||status;
 }
 
 
