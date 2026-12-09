@@ -226,7 +226,7 @@
         -720
       ],
       "parameters": {
-        "jsCode": "\nconst r=$input.first().json;\nreturn r.error && /404|not found|no encontrado/i.test(String(r.error.message||r.error))?[{json:r}]:[];"
+        "jsCode": "\nconst r=$input.first().json;\nreturn r.error && /404|not found|could not be found|no encontrado/i.test(String(r.error.message||r.error))?[{json:r}]:[];"
       }
     },
     {
@@ -252,7 +252,7 @@
         -440
       ],
       "parameters": {
-        "jsCode": "\nconst r=$input.first().json;\nreturn r.error && !/404|not found|no encontrado/i.test(String(r.error.message||r.error))?[{json:r}]:[];"
+        "jsCode": "\nconst r=$input.first().json;\nreturn r.error && !/404|not found|could not be found|no encontrado/i.test(String(r.error.message||r.error))?[{json:r}]:[];"
       }
     },
     {

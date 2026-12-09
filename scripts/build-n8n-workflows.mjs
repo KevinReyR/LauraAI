@@ -206,13 +206,13 @@ worker.push(calendar('Get Calendar Event',{
 },120,-620,{onError:'continueRegularOutput'}));
 worker.push(code('Calendar Missing Only',String.raw`
 const r=$input.first().json;
-return r.error && /404|not found|no encontrado/i.test(String(r.error.message||r.error))?[{json:r}]:[];`,340,-720));
+return r.error && /404|not found|could not be found|no encontrado/i.test(String(r.error.message||r.error))?[{json:r}]:[];`,340,-720));
 worker.push(code('Calendar Exists Only',String.raw`
 const r=$input.first().json;
 return r.error?[]:[{json:r}];`,340,-580));
 worker.push(code('Calendar Lookup Failed Only',String.raw`
 const r=$input.first().json;
-return r.error && !/404|not found|no encontrado/i.test(String(r.error.message||r.error))?[{json:r}]:[];`,340,-440));
+return r.error && !/404|not found|could not be found|no encontrado/i.test(String(r.error.message||r.error))?[{json:r}]:[];`,340,-440));
 const calendarEventId=expr("$('Event').first().json.payload.calendarEventId");
 const appt= "$('Calendar Appointment').first().json.appointment";
 worker.push(calendar('Create Calendar Event',{

@@ -36,4 +36,10 @@ const validOffer=run(inbound,'Validated Plan',[{json:{choices:[{message:{content
 assert.equal(validOffer[0].json.action,'offers');
 assert.equal(run(worker,'Event',[{json:{item:null}}]).length,0);
 assert.equal(run(worker,'Event',[{json:{item:{kind:'whatsapp.document',id:'event'}}}])[0].json.id,'event');
-process.stdout.write('Workflow behavior passed: inbound, bot pause, booking code, appointment validation and queue gate.\n');
+const missingCalendarEvent={json:{error:'The resource you are requesting could not be found'}};
+assert.equal(run(worker,'Calendar Missing Only',[missingCalendarEvent]).length,1);
+assert.equal(run(worker,'Calendar Lookup Failed Only',[missingCalendarEvent]).length,0);
+const calendarPermissionError={json:{error:'Permission denied'}};
+assert.equal(run(worker,'Calendar Missing Only',[calendarPermissionError]).length,0);
+assert.equal(run(worker,'Calendar Lookup Failed Only',[calendarPermissionError]).length,1);
+process.stdout.write('Workflow behavior passed: inbound, bot pause, booking code, appointment validation, queue gate and Calendar 404 routing.\n');
