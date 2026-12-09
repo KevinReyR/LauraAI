@@ -6,6 +6,7 @@ import { db, audit } from '../db.js';
 import { config } from '../config.js';
 import { ApiError, phone, requireStaff, requireWorkflow, text, uuid } from '../security.js';
 import { bookAppointment, cancelAppointment, findAvailability, rescheduleAppointment, type AvailabilityQuery } from './appointments.js';
+import { conversationContext, serviceMention } from '../conversation-context.js';
 
 const requestPhrases = new Set([
   'si', 'ok', 'enviar', 'envialos', 'enviar resultados',
@@ -429,7 +430,15 @@ export const integrationRoutes: FastifyPluginAsync = async (app) => {
        WHERE c.phone_e164=$1 AND a.status='confirmed' AND a.starts_at>now()
        ORDER BY a.starts_at LIMIT 10`,[mobile]
     );
-    return {items:found.rows};
+    const recent = await db.query<{body:string;direction:string}>(
+      `SELECT m.body,m.direction FROM messages m
+       JOIN conversations v ON v.id=m.conversation_id
+       JOIN contacts c ON c.id=v.contact_id
+       WHERE c.phone_e164=$1 AND m.created_at>now()-interval '2 hours'
+         AND m.kind='text' AND m.direction IN ('inbound','outbound')
+       ORDER BY m.created_at DESC,m.id DESC LIMIT 16`, [mobile]
+    );
+    return {items:found.rows,context:conversationContext(recent.rows)};
   });
 
   app.post('/integration/offers', async (request) => {
@@ -449,6 +458,19 @@ export const integrationRoutes: FastifyPluginAsync = async (app) => {
       if (!original.rowCount || original.rows[0]!.kind!==body.kind) throw new ApiError(409,'Cita incompatible');
       serviceId = original.rows[0]!.service_id;
       locationId ||= original.rows[0]!.location_id;
+    }
+    if (!serviceId) {
+      const [services, recent] = await Promise.all([
+        db.query<{id:string;name:string}>('SELECT id,name FROM services WHERE active=true'),
+        db.query<{body:string;direction:string}>(
+          `SELECT m.body,m.direction FROM messages m JOIN conversations v ON v.id=m.conversation_id
+           WHERE v.contact_id=$1 AND m.kind='text'
+             AND m.created_at>now()-interval '2 hours'
+           ORDER BY m.created_at DESC,m.id DESC LIMIT 20`, [contact.rows[0]!.id]
+        )
+      ]);
+      serviceId = serviceMention(recent.rows, services.rows);
+      if (!serviceId) return {items:[],message:'¿Qué servicio necesitas para la cita? Indícame el nombre del examen o procedimiento.'};
     }
     if (body.kind==='sede' && !locationId) {
       const locations=await db.query<{id:string;name:string}>('SELECT id,name FROM locations WHERE active=true ORDER BY name LIMIT 10');
@@ -487,7 +509,9 @@ export const integrationRoutes: FastifyPluginAsync = async (app) => {
     const instruction=body.kind==='domicilio'
       ? 'Responde con el código de 6 dígitos y tu dirección, separados por un espacio.'
       : 'Responde con el código de 6 dígitos para confirmar.';
-    return {items:offered,message:`Cupos disponibles:\n${lines.join('\n')}\n${instruction} Los códigos vencen en 30 minutos.`};
+    const serviceName = (await db.query<{name:string}>('SELECT name FROM services WHERE id=$1',[serviceId])).rows[0]?.name;
+    const heading = appointmentId ? `Para cambiar tu cita de ${serviceName||'laboratorio'}, estos son los cupos disponibles:` : `Cupos disponibles para ${serviceName||'el servicio solicitado'}:`;
+    return {items:offered,message:`${heading}\n${lines.join('\n')}\n${instruction} Los códigos vencen en 30 minutos.`};
   });
 
   app.post('/integration/offers/redeem', async (request) => {
@@ -520,6 +544,10 @@ export const integrationRoutes: FastifyPluginAsync = async (app) => {
       let appointmentId:string;
       if (offer.appointment_id) {
         await rescheduleAppointment(offer.appointment_id,offer.rule_id,offer.starts_at.toISOString(),null,client);
+        if (offer.service_id) await client.query(
+          'UPDATE appointments SET service_id=$1,updated_at=now() WHERE id=$2 AND service_id IS NULL',
+          [offer.service_id,offer.appointment_id]
+        );
         appointmentId=offer.appointment_id;
       } else {
         const created=await bookAppointment({

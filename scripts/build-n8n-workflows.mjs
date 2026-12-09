@@ -106,10 +106,11 @@ inbound.push(openai('Plan Answer','chat/completions',String.raw`({
   model:$env.SAINSA_OPENAI_MODEL||'gpt-4o-mini',temperature:0,
   response_format:{type:'json_object'},
   messages:[
-    {role:'system',content:'Eres el asistente de pruebas de SAINSA. Responde SOLO JSON con action: reply|offers|cancel|handoff, reply: texto breve, kind: sede|domicilio, date: AAAA-MM-DD, serviceId, locationId, appointmentId. Usa exclusivamente catálogo exacto y fragmentos publicados. No inventes tarifas, cupos, horarios ni preparaciones. No interpretes resultados clínicos. Para pedir o mover cita, action offers y fecha; si faltan tipo o fecha, action reply y pregunta lo que falta. Para cancelar, action cancel solo con appointmentId de la lista. Para mover, action offers con appointmentId y el mismo tipo. Si no hay evidencia o pide asesor, action handoff. Datos de prueba siempre identificados como tales.'},
+    {role:'system',content:'Eres el asistente de SAINSA IPS. Responde SOLO JSON con action: reply|offers|cancel|handoff, reply: texto breve, kind: sede|domicilio, date: AAAA-MM-DD, serviceId, locationId, appointmentId. Usa exclusivamente catálogo exacto y fragmentos publicados. No inventes tarifas, cupos, horarios ni preparaciones. No interpretes resultados clínicos. Nunca escribas el prefijo PILOTO SAINSA. Saluda cálidamente: ¡Buen día! Te saludamos de SAINSA IPS. ¿En qué podemos ayudarte el día de hoy? Si context.intent=reschedule, el paciente quiere CAMBIAR una cita existente: usa la cita de appointments y conserva su servicio, tipo y sede. context.targetDate es la NUEVA fecha solicitada cuando está disponible. Si hay una sola cita vigente, usa su appointmentId; si hay varias y no se identifica una, pregunta cuál desea mover. Si falta la nueva fecha, pregunta solo por ella. Si la fecha ya aparece en context.targetDate o question, no la vuelvas a pedir: devuelve action offers con appointmentId. Para una cita nueva, pide únicamente los datos faltantes. Para cancelar, action cancel solo con appointmentId de la lista. Si pide asesor, action handoff. Identifica como prueba los datos ficticios del catálogo, sin anteponer etiquetas a cada mensaje.'},
     {role:'user',content:JSON.stringify({question:String($('Bot Gate').first().json.body).replace(/[0-9]{8,}/g,'[celular]').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}/g,'[correo]'),
       today:new Date().toLocaleDateString('en-CA',{timeZone:'America/Bogota'}),
       catalog:$('Exact Catalog').first().json,appointments:$('Upcoming Appointments').first().json.items,
+      context:$('Upcoming Appointments').first().json.context||{intent:null,targetDateText:null,targetDate:null},
       knowledge:$('Published RAG Search').first().json.items})}
   ]})`,720,160));
 inbound.push(code('Validated Plan',String.raw`
@@ -117,20 +118,45 @@ let raw;
 try { raw=JSON.parse($input.first().json.choices?.[0]?.message?.content||'{}'); }
 catch { raw={}; }
 const catalog=$('Exact Catalog').first().json;
-const appointments=$('Upcoming Appointments').first().json.items||[];
+const appointmentData=$('Upcoming Appointments').first().json;
+const appointments=appointmentData.items||[];
+const context=appointmentData.context||{};
+const question=String($('Bot Gate').first().json.body||'').trim();
+const normalizedQuestion=question.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const greeting=/^(hola|buen(?:os|as)?(?: dias| tardes| noches)?|saludos|hey)[!¡.,\s]*$/i.test(normalizedQuestion);
+const wantsHuman=/\b(asesor|humano|recepcion|persona)\b/i.test(normalizedQuestion);
 const validService=new Set((catalog.services||[]).map(x=>x.id));
 const validLocation=new Set((catalog.locations||[]).map(x=>x.id));
-const original=appointments.find(x=>x.id===raw.appointmentId);
+let original=appointments.find(x=>x.id===raw.appointmentId);
 let action=['reply','offers','cancel','handoff'].includes(raw.action)?raw.action:'handoff';
-const date=String(raw.date||'');
-const kind=raw.kind==='domicilio'?'domicilio':raw.kind==='sede'?'sede':null;
+const date=String(context.intent==='reschedule'&&context.targetDate?context.targetDate:raw.date||'');
+let kind=raw.kind==='domicilio'?'domicilio':raw.kind==='sede'?'sede':null;
+let reply=String(raw.reply||'').replace(/^\s*\[?PILOTO SAINSA\]?\s*/i,'').slice(0,800);
+if (greeting) {
+  action='reply';
+  reply='¡Buen día! Te saludamos de SAINSA IPS. ¿En qué podemos ayudarte el día de hoy?';
+} else if (wantsHuman) {
+  action='handoff';
+} else if (context.intent==='reschedule') {
+  if (!original && appointments.length===1) original=appointments[0];
+  if (!original) {
+    action='reply';
+    reply=appointments.length?'Tienes varias citas vigentes. ¿Cuál deseas cambiar? Indícame el servicio o la fecha de la cita.':'No encuentro una cita vigente para cambiar. Si ya la agendaste, pide ayuda a Recepción.';
+  } else if (!context.targetDateText || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    action='reply';
+    reply='¿Para qué nueva fecha deseas mover tu cita de '+(original.service_name||'laboratorio')+'?';
+  } else {
+    action='offers';
+    kind=original.kind;
+  }
+}
 if (action==='offers' && (!kind || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
     Date.parse(date+'T12:00:00Z')<Date.now()-86400000 || (original && original.kind!==kind))) action='reply';
 if (action==='cancel' && !original) action='reply';
-const reply=String(raw.reply||'').slice(0,800);
+if (!greeting && context.intent==='reschedule' && action==='reply' && original && context.targetDateText && /^\d{4}-\d{2}-\d{2}$/.test(date)) reply='Esa fecha no está disponible. Indícame otra fecha para mover tu cita.';
 return [{json:{action,reply:reply||'Indica el servicio, tipo de atención y la fecha que deseas, o pide hablar con Recepción.',
-  kind,date,serviceId:validService.has(raw.serviceId)?raw.serviceId:null,
-  locationId:validLocation.has(raw.locationId)?raw.locationId:null,
+  kind,date,serviceId:original?.service_id||(validService.has(raw.serviceId)?raw.serviceId:null),
+  locationId:original?.location_id||(validLocation.has(raw.locationId)?raw.locationId:null),
   appointmentId:original?.id||null}}];`,940,160));
 for (const [name,action,y] of [
   ['Reply Plan','reply',-60],['Offer Plan','offers',100],['Cancel Plan','cancel',260],['Handoff Plan','handoff',420]
@@ -154,7 +180,7 @@ return [{json:{responseText:'Te conectaremos con Recepción. El asistente queda 
 inbound.push(code('Direct Reply',String.raw`
 return [{json:{responseText:$input.first().json.reply}}];`,1380,-60));
 inbound.push(code('Response',String.raw`
-return $input.all().map(item=>({json:{responseText:('[PILOTO SAINSA] '+String(item.json.responseText||'Pide ayuda a Recepción.')).slice(0,1500)}}));`,1820,100));
+return $input.all().map(item=>({json:{responseText:String(item.json.responseText||'Pide ayuda a Recepción.').replace(/^\s*\[?PILOTO SAINSA\]?\s*/i,'').slice(0,1500)}}));`,1820,100));
 inbound.push(wa('Send Assistant Reply',{
   operation:'send',messageType:'text',recipientPhoneNumber:expr("$('Bot Gate').first().json.phone"),
   textBody:expr("$('Response').first().json.responseText")
