@@ -6,6 +6,8 @@ import { hashPassword } from './security.js';
 const schemaPath = fileURLToPath(new URL('../../../db/001_core.sql', import.meta.url));
 const schema = await readFile(schemaPath, 'utf8');
 await db.query(schema);
+const v2Path = fileURLToPath(new URL('../../../db/003_v2_foundation.sql', import.meta.url));
+await db.query(await readFile(v2Path, 'utf8'));
 
 const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
 const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
