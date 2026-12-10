@@ -19,7 +19,7 @@ El asistente usa WhatsApp Business Platform. La agenda del sistema controla cupo
 - El personal puede tomar una conversación y devolverla al asistente o cerrarla. El asistente se pausa durante la intervención.
 - Recepción y Auxiliares pueden abrir y cargar resultados PDF.
 - Los servicios, tarifas, sedes y horarios son datos exactos; los documentos publicados alimentan la búsqueda RAG.
-- El piloto usa datos ficticios. La política de conservación sigue pendiente de aprobación de SAINSA.
+- El piloto usa un número exclusivo de pruebas y no debe incorporar datos de pacientes reales. El catálogo ya contiene 18 precios y una sede tomados de la web pública de SAINSA, aún pendientes de validación interna; los registros operativos de prueba son ficticios. La política de conservación sigue pendiente de aprobación de SAINSA.
 - Los reportes gerenciales y las exportaciones a Excel están previstos para una segunda etapa.
 
 ## Brand Commitments

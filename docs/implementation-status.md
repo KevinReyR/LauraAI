@@ -1,53 +1,48 @@
-# Estado de implementación
+# Estado actual del piloto SAINSA IPS
 
-## Verificado localmente durante la implementación inicial
+**Corte:** 10 de diciembre de 2026 (Colombia). Se distinguen hechos comprobados en el VPS, verificaciones anteriores y pruebas pendientes. No contiene contraseñas ni datos de pacientes.
 
-- La carpeta de trabajo estaba vacía al iniciar.
-- Node.js 22, npm 10, Git, Docker CLI, PostgreSQL CLI y SSH están instalados localmente.
-- La sesión de n8n está abierta y muestra credenciales llamadas `OpenAi account`, `Google Calendar account` y `Redis account`.
-- En la planificación se comprobó que la credencial de prueba `WhatsApp OAuth account 2` tiene el client ID indicado por SAINSA y mostró una prueba de conexión correcta.
-- Esquema principal aplicado a la base local exclusiva `sainsa_pilot_test`; datos ficticios iniciales insertados.
-- API y panel compilan. Pruebas locales pasan para disponibilidad, agendas separadas, último cupo, roles de PDF, alcance de descarga, pausa humana, historial de entrega, todos los PDF del aviso y recordatorios sin duplicados.
-- El panel edita catálogo, horarios por día y documentos; la API ofrece publicación, indexación y búsqueda RAG mediante `pgvector` cuando esté instalado en el VPS.
-- El panel muestra incidencias de integración. Para reintentar WhatsApp exige registrar que se comprobó que Meta no entregó el mensaje.
-- Tres flujos n8n generados en `workflows/` e importados al servidor como borradores sin publicar; el editor muestra 28, 33 y 8 nodos. Pasan validación estructural y de expresiones, más casos de comportamiento locales.
+## Resumen
 
-## Verificado en el VPS durante el despliegue inicial del 7 de diciembre de 2026
+| Área | Estado comprobado | Límite actual |
+| --- | --- | --- |
+| Portal y API | Portal en [Netlify](https://sensational-cat-5f1164.netlify.app/) y API en `https://api.srv1298580.hstgr.cloud`; ingreso administrativo y edición de contenido comprobados. | El portal conserva rótulos fijos de «Piloto», «Datos de prueba» y «Contenido ficticio». |
+| Datos | PostgreSQL 17 con `pgvector` y Redis 8 en la pila aislada `sainsa-pilot`; el 10/12 se consultaron directamente las tablas del VPS. | El plazo de conservación de conversaciones, contactos y PDF sigue pendiente de SAINSA. |
+| WhatsApp | Flujo de entrada publicado; se observaron mensajes y una cita confirmada desde el número exclusivo de pruebas. | Falta una regresión completa de conversación, reprogramación y entrega saliente tras los últimos ajustes. |
+| Google Calendar | Dos agendas de prueba configuradas. En la verificación del 9/12 se crearon, reprogramaron y cancelaron citas de prueba; la sincronización terminó en `synced`. | No editar citas directamente en Calendar; el portal y la API controlan los cupos. |
+| RAG | Flujo de cola publicado; siete documentos publicados y 13 fragmentos en `knowledge_chunks` comprobados el 10/12. | Dos documentos clínicos o históricos permanecen en borrador hasta aprobación. |
+| Resultados y recordatorios | Rutas, permisos y cola implementados; pruebas locales de reglas y deduplicación. | Falta probar carga y envío de PDF protegido por WhatsApp. La última verificación de `SAINSA_REMINDERS_ENABLED` devolvió `false`; no se volvió a inspeccionar ese valor. |
+| Reportes | La navegación existe en el portal. | Tablero gerencial y exportación a Excel aún son un marcador de segunda etapa. |
 
-- API desplegada en `https://api.srv1298580.hstgr.cloud`; salud HTTPS `200` con PostgreSQL y Redis.
-- Pila aislada `sainsa-pilot`: PostgreSQL 17 con `pgvector` 0.8.7 y Redis 8, sin puertos públicos; esquema y datos ficticios aplicados.
-- n8n reiniciado con URL y secreto compartido de la API. Llamada autenticada desde n8n a recordatorios devolvió `200`, con `enabled:false`.
-- Los flujos de cola vacía y recordatorios deshabilitados se ejecutaron manualmente en n8n y finalizaron correctamente. No hubo envíos ni eventos de Calendar.
-- Los tres flujos SAINSA y `Dental Appointments` permanecen sin publicar.
-- `OpenAi account` pasó la prueba de conexión; `Google Calendar account` figura conectada; `WhatsApp OAuth account 2` pasó y conserva el client ID indicado. La credencial de envío `WhatsApp account 2` falla con `Invalid access token`. Otra credencial, `WhatsApp account`, pasa, pero su correspondencia con el número de pruebas no está confirmada.
-- La clave SSH temporal del despliegue se revocó del VPS y Hostinger, y se eliminaron las copias privadas locales.
-- `netlify.toml` deja preparado el build y la URL HTTPS de la API para publicar el panel.
-- El código se publicó en `main` de `KevinReyR/LauraAI` (commit `008c7e0`). El panel se publicó manualmente en `https://sensational-cat-5f1164.netlify.app/`; se verificó la pantalla de ingreso, pero la versión publicada aún tiene el origen API relativo y requiere un nuevo despliegue con el build actualizado.
-- SAINSA indicó `reinovalabs@gmail.com` para la primera cuenta administrativa y eligió `WhatsApp account` para envíos. La cuenta aún no se ha creado en el VPS. La prueba repetida de `WhatsApp account 2` aún falla con `Invalid access token`; no se usará.
+## Contenido cargado el 10 de diciembre
 
-Detalles de despliegue en `docs/vps-deployment.md`.
+- **Servicios y precios:** 18 paquetes publicados en [la web de SAINSA](https://sainsaips.com/paquetes/) están activos con su precio en COP. Los tres servicios `DEMO` heredados se desactivaron; la consulta SQL devolvió 18 servicios activos. Los paquetes quedaron en la categoría técnica `clinico`, porque el esquema actual no tiene una categoría específica para paquetes. La duración obligatoria quedó en 30 minutos por defecto; SAINSA debe confirmar la duración real antes de usarla para la agenda.
+- **Sede:** se actualizó la sede existente a **Sede Aurora**, Carrera 32 # 33-33, barrio La Aurora, Bucaramanga. Se cargó lunes a viernes 07:00–12:00 y 14:00–16:30, sábado 08:00–12:00 y domingo cerrado. La portada termina a las 16:30, pero la FAQ pública indica 17:00; el horario vigente requiere confirmación.
+- **Conocimiento:** siete documentos están publicados: componentes de paquetes; identidad, sede y canales; alcance del catálogo; entrega de resultados por WhatsApp; atención administrativa y PQRS; catálogo de 189 exámenes; y preguntas frecuentes de atención y agenda. Dos documentos quedan en borrador: preparaciones clínicas y folleto de derechos y deberes de 2023. El flujo de cola procesó la reindexación y PostgreSQL mostró 13 fragmentos. Los 189 exámenes individuales no se cargaron como tarifas porque la web no publica sus precios.
+- El detalle de origen, discrepancias y precios está en el [inventario del sitio](sainsaips-inventario-web-2026-12-10.md). El panel y la API siguen marcando los registros como datos del piloto; los rótulos visibles están escritos en el frontend y no se cambiaron durante la carga.
 
-## Estado observado en el piloto el 7 de diciembre de 2026
+## Flujos y credenciales
 
-- El panel publicado permitió iniciar sesión, ver una conversación de prueba, tomarla para atención humana y enviar una respuesta desde la interfaz. La respuesta se creó como `queued` y terminó en `failed`; esto verifica la ruta panel → API → cola, no la entrega al destinatario.
-- La conversación mostró mensajes entrantes y respuestas previas del asistente con estado `sent`. La captura de pantalla no demuestra por sí sola la recepción final en el teléfono.
-- La cola de n8n está publicada y consumió el evento `whatsapp.text` de esa respuesta. En la ejecución 4639, `Send Staff Text` usó `WhatsApp account 2` y devolvió `Authorization failed - please check your credentials`. El flujo registró el fallo en la API y el panel mostró `failed`.
-- La ejecución general de n8n figuró como `Succeeded` porque el nodo de WhatsApp continúa tras el error y la rama de resultado lo registra. Para comprobar entrega hay que revisar el resultado del nodo y el estado del evento, no solo el estado general de la ejecución.
-- El JSON vigente del repositorio selecciona `WhatsApp account` para `Send Staff Text` (commit `6cdb1ed`), mientras la ejecución observada en n8n usó `WhatsApp account 2`. La configuración publicada en el servidor no coincide con el JSON del repositorio. No se cambió la credencial en n8n ni se reintentó el mensaje fallido durante este diagnóstico.
+- El 10/12 se comprobó en n8n que los tres flujos SAINSA figuran **Published**: [entrada](https://n8n.srv1298580.hstgr.cloud/workflow/A8vSXcgN04NIT-jKRGRW5), [cola WhatsApp, Calendar y RAG](https://n8n.srv1298580.hstgr.cloud/workflow/iqUdkU0mqYelUAZVzID7h) y [recordatorios](https://n8n.srv1298580.hstgr.cloud/workflow/vpclf901ivpkCRa_8rC60). Publicación no equivale a que cada rama haya pasado una prueba de extremo a extremo.
+- El nodo `Create Calendar Event` de la cola publicada usa `Google Calendar account` y selecciona por `appointment.kind` el calendario de sede `73b6dd92334b25014358b8646d234f46865d5e1593ff7a3ef693650bd100c820@group.calendar.google.com` o el de domicilio `8838229b1b3bef1ca1eee5ef3824839226e60df6fe07b19e2061be54fab7416c@group.calendar.google.com`. La verificación de creación, cancelación y reprogramación del 9/12 está detallada en [n8n-flows.md](n8n-flows.md).
+- SAINSA eligió `WhatsApp account` para los nodos de salida y `OpenAi account` para OpenAI. `WhatsApp account 2` falló por token y no debe usarse. El disparador de entrada usa la credencial OAuth de la aplicación Meta. El ID del número de prueba observado en el mensaje entrante es `1061105757076138`; se agregó a `SAINSA_WA_PHONE_ID` en el entorno de n8n el 7/12.
+- La ejecución 4639 del 7/12 registró un fallo de autenticación de `Send Staff Text` cuando el nodo publicado usaba `WhatsApp account 2`; la API dejó ese evento en `failed`. Debe revisarse la credencial efectiva de cada nodo de salida y el estado del evento antes de reintentar, para evitar duplicados. Una ejecución general `Succeeded` de n8n no demuestra entrega de WhatsApp.
+- El 9/12 se publicó en `origin/main` la corrección que conserva la intención y fecha al reprogramar, utiliza la cita existente, elimina el prefijo `[PILOTO SAINSA]` y fija un saludo cálido. Se comprobó que el flujo de entrada está publicado el 10/12, pero **no se repitió una conversación completa para confirmar que el comportamiento publicado corresponde a esa revisión**.
 
-Las afirmaciones del apartado de despliegue inicial sobre flujos sin publicar, panel limitado a ingreso y ausencia de consumidor describen la verificación anterior a esta prueba; quedaron superadas por las observaciones anteriores.
+## Repositorio y despliegue
 
-## Pendiente de verificar en el servidor
+- El remoto es `KevinReyR/LauraAI`. Al consultar Git el 10/12, `origin/main` terminaba en `e824992` y el checkout original de trabajo (`C:\Users\User\Downloads\LauraAI`) estaba **un commit por delante y seis por detrás**. Esta actualización documental se preparó sobre `origin/main`; antes de importar cualquier flujo, comparar sus JSON con la versión publicada en n8n.
+- El rediseño del portal está en el repositorio y el portal estaba accesible con una sesión administrativa durante la carga de contenido. La cuenta inicial `reinovalabs@gmail.com` existe; su contraseña no se documenta.
+- La API vive en `/opt/sainsa-pilot` del VPS. PostgreSQL y Redis no publican puertos externos. `Dental Appointments` no se modificó. Consulte [vps-deployment.md](vps-deployment.md) para la historia de despliegue y [n8n-flows.md](n8n-flows.md) para el contrato de los flujos.
 
-- Apertura, carga y envío de PDF ficticio protegido desde el panel y por WhatsApp.
-- Verificar en n8n la credencial efectiva de cada nodo de salida y corregir `Send Staff Text` con una credencial válida para el número exclusivo de prueba. Confirmar también `SAINSA_WA_PHONE_ID` y los permisos del token en Meta. Después, enviar un mensaje nuevo de prueba y confirmar su recepción en el teléfono y su estado `sent` en el panel. Revisar el mensaje fallido antes de cualquier reintento para evitar duplicados.
-- Confirmar en la configuración desplegada el estado del disparador de WhatsApp, el origen API del panel, `WEB_ORIGIN` y la cuenta inicial; la operación observada del panel no prueba los valores exactos de esa configuración.
-- Vinculación de credenciales y variables restantes, y prueba de los ramales de WhatsApp, Calendar y RAG descritos en `docs/n8n-flows.md`. Los recordatorios permanecen bloqueados por `SAINSA_REMINDERS_ENABLED=false` hasta aprobación de textos, según la última verificación de configuración.
-- Aprobación por Meta de la plantilla neutral para el aviso de resultados y aprobación por SAINSA de los textos de preparación.
+## Próximas verificaciones
 
-La importación de los borradores se verificó en la interfaz de n8n el 6 de diciembre de 2026. No se modificó el flujo `Dental Appointments`.
+1. Conversación completa por WhatsApp: saludo, consulta de precio real, reserva, segundo cambio de una cita existente, cancelación, intervención humana y retorno al asistente. Confirmar texto recibido y estado de entrega, no solo la ejecución de n8n.
+2. Reconciliar el checkout original de trabajo con `origin/main` antes de regenerar allí los flujos. Revisar que todos los nodos salientes publicados usen `WhatsApp account` y el ID correcto del número exclusivo de pruebas.
+3. Cargar un PDF ficticio ya protegido, avisar por plantilla aprobada, esperar la respuesta del paciente y comprobar la entrega de todos los PDF del aviso. La API valida formato y tamaño, pero no verifica criptográficamente la contraseña del PDF.
+4. Aprobar la plantilla neutral de resultados, los textos clínicos de preparación y la política de conservación. Confirmar la vigencia de tarifas, horarios, canales y duración de paquetes. Mantener deshabilitados los recordatorios hasta esa aprobación.
+5. Implementar y verificar el tablero gerencial y las exportaciones a Excel de la segunda etapa.
 
-## Límites locales
+## Alcance de la verificación local
 
-La instalación local de PostgreSQL no tiene `pgvector`, así que la búsqueda vectorial aún no se ejecutó. Redis local no está disponible; la prueba usa inyección de Fastify sin iniciar el servidor completo. Los PDF de prueba son ficticios y la carga todavía depende de que el personal confirme que SAINSA los protegió con contraseña; no hay verificación criptográfica del cifrado.
-
+La versión local de la API y el panel compila y sus pruebas cubren cupos separados, último cupo, permisos de PDF, pausa humana, entrega limitada al aviso y deduplicación de recordatorios. La instalación local de PostgreSQL no tiene `pgvector` y Redis local no estaba disponible durante esas pruebas; la indexación RAG se comprobó en el VPS. Las pruebas locales no sustituyen la validación de las ramas de Meta y Calendar en el entorno de prueba.

@@ -1,35 +1,32 @@
 # Despliegue del piloto en el VPS
 
-Este documento conserva las verificaciones del despliegue inicial del 7 de diciembre de 2026. La sección final registra la observación posterior del panel y la cola de n8n; los valores efectivos del entorno no se volvieron a inspeccionar.
+**Corte: 10 de diciembre de 2026.** La API se sirve en `https://api.srv1298580.hstgr.cloud` desde el VPS `72.61.6.7`; el portal está en [Netlify](https://sensational-cat-5f1164.netlify.app/) y los tres flujos SAINSA figuran publicados en [n8n](https://n8n.srv1298580.hstgr.cloud/). Consulte el [estado del proyecto](implementation-status.md) para los límites de las pruebas de extremo a extremo.
 
-El 7 de diciembre de 2026 se desplegó la API en `https://api.srv1298580.hstgr.cloud` sobre el VPS `72.61.6.7`. Los archivos de despliegue están en `deploy/`. La pila `sainsa-pilot` contiene una API, PostgreSQL 17 con `pgvector` y Redis 8. La base y Redis del piloto están en una red Docker interna, sin puertos publicados. No se modificaron las bases o contenedores preexistentes.
+## Pila y configuración
 
-La API y n8n se comunican por HTTPS. Traefik, que ya servía n8n, enruta el subdominio de la API. Durante el despliegue inicial, `/opt/sainsa-pilot/deploy/.env` contenía la contraseña aleatoria de la base, el secreto de integración y un origen web temporal. Los secretos permanecían solo en el VPS, con permisos `0600`. La configuración efectiva posterior de `WEB_ORIGIN` queda pendiente de inspección.
+- `/opt/sainsa-pilot/deploy/compose.yaml` define la API, PostgreSQL 17 con `pgvector` y Redis 8. La base, Redis y el volumen de PDF no exponen puertos públicos. La API se publica detrás de Traefik, que también sirve n8n. Los contenedores preexistentes del VPS no se modificaron durante el despliegue inicial.
+- `/opt/sainsa-pilot/deploy/.env` conserva secretos de la API y `SAINSA_WEB_ORIGIN`; `/docker/n8n/sainsa.env` aporta a n8n la URL de la API, el secreto compartido y parámetros del piloto. No copiar valores secretos a Git. El `docker-compose.yml` original de n8n se respaldó como `/docker/n8n/docker-compose.yml.before-sainsa` antes de agregar `env_file`.
+- `netlify.toml` compila `@sainsa/web`, publica `apps/web/dist` y fija `VITE_API_BASE` hacia la API HTTPS. El origen del portal se configuró en el VPS y el preflight CORS devolvió HTTP 204 con el origen permitido. La cuenta inicial `reinovalabs@gmail.com` existe; su contraseña no está en este repositorio.
+- Para actualizar la pila de SAINSA: `docker compose -f /opt/sainsa-pilot/deploy/compose.yaml up -d --build`. No ejecutar `down --volumes`: los volúmenes contienen datos del piloto. La clave SSH temporal utilizada en el despliegue inicial se retiró después de las verificaciones.
 
-Se agregó `/docker/n8n/sainsa.env` al servicio n8n. Contiene la URL de la API, el mismo secreto de integración y el modelo OpenAI predeterminado. El archivo original `/docker/n8n/docker-compose.yml` se respaldó como `/docker/n8n/docker-compose.yml.before-sainsa` antes de agregar `env_file`. n8n se reinició y conservó los tres flujos SAINSA como borradores y `Dental Appointments` sin publicar.
+## Verificaciones registradas
 
-Verificaciones efectuadas:
+| Fecha | Comprobación | Resultado |
+| --- | --- | --- |
+| 7/12 | `GET /api/health` por HTTPS | `200 {"ok":true}` con PostgreSQL y Redis. |
+| 7/12 | Llamada autenticada desde n8n a `/api/integration/reminders/enqueue` | `200 {"enabled":false,"queued":0}`. Es la última comprobación documentada de ese indicador; no inferir su valor actual sin revisarlo. |
+| 7/12 | `pgvector`, volumen de resultados y panel | Extensión `vector` 0.8.7; volumen escribible por la API; inicio de sesión administrativo contra la API con HTTP 200. |
+| 7/12 | `Send Assistant Reply` | Meta devolvió `Unsupported post request` porque faltaba `SAINSA_WA_PHONE_ID`. Se configuró el ID observado `1061105757076138` en `/docker/n8n/sainsa.env` y se recreó solo n8n. |
+| 7/12 | `Send Staff Text`, ejecución 4639 | El nodo publicado usó `WhatsApp account 2` y falló por autenticación. El evento de la API quedó en `failed`; no se confirmó entrega. SAINSA eligió `WhatsApp account` para envíos. |
+| 9/12 | Calendarios de sede y domicilio | Creación y cancelación en ambas agendas; reprogramación de una cita de sede de 08:00 a 08:30; sincronización `synced`. Las tres citas de prueba quedaron canceladas. Véase [n8n-flows.md](n8n-flows.md). |
+| 10/12 | Estado de flujos | Entrada, cola y recordatorios figuran `Published` en n8n. |
+| 10/12 | Contenido persistido | PostgreSQL devolvió 18 servicios activos, Sede Aurora, siete documentos publicados, dos borradores y 13 fragmentos RAG. Los tres servicios `DEMO` quedaron inactivos. |
 
-- `GET /api/health` por HTTPS devolvió `200 {"ok":true}`.
-- Desde el contenedor n8n, `POST /api/integration/reminders/enqueue` con el secreto compartido devolvió `200 {"enabled":false,"queued":0}`.
-- La extensión `vector` informó versión `0.8.7`. Se cargaron tres servicios y un documento de conocimiento ficticios.
-- Dos ejecuciones manuales de n8n terminaron correctamente: cola vacía de integraciones y recordatorios deshabilitados. No se enviaron mensajes ni se crearon eventos.
-- El volumen de resultados PDF es escribible por el usuario de la API.
+## Límites operativos
 
-En esta verificación inicial, los tres flujos seguían sin publicar. En n8n, `OpenAi account` pasó la prueba de conexión, `Google Calendar account` aparecía conectada y `WhatsApp OAuth account 2` pasó la prueba con el client ID indicado por SAINSA. La credencial de envío `WhatsApp account 2` falló con `Invalid access token`; SAINSA indicó expresamente usar `WhatsApp account`, que pasó la prueba de conexión. Esos resultados iniciales no acreditan la configuración posterior de los flujos publicados.
+- La publicación de un flujo y una ejecución global `Succeeded` no demuestran la entrega de un mensaje: revisar el nodo de Meta y el estado del evento en la API. Comprobar la credencial de cada nodo de salida antes de reintentar el evento fallido; el portal exige confirmar que Meta no lo entregó.
+- El PDF se carga ya protegido por SAINSA. La API valida tipo y tamaño, pero no comprueba criptográficamente su contraseña. La entrega por WhatsApp después de la respuesta del paciente todavía necesita una prueba completa.
+- El contenido clínico, la plantilla de aviso de resultados, los recordatorios y los plazos de conservación requieren aprobación de SAINSA. El panel mantiene rótulos fijos del entorno piloto.
+- El checkout original de trabajo (`C:\Users\User\Downloads\LauraAI`) estaba un commit por delante y seis por detrás de `origin/main` el 10/12. Antes de regenerar flujos desde ese checkout, sincronizarlo y comparar los JSON con la versión publicada en n8n.
 
-Para las pruebas completas faltaban el ID del número de prueba de Meta, dos calendarios de prueba y sus IDs, y las plantillas aprobadas para resultados y recordatorios. La cuenta inicial de Administración `reinovalabs@gmail.com` aún no se había creado en esta verificación inicial.
-
-El despliegue se actualiza en el VPS con `docker compose -f /opt/sainsa-pilot/deploy/compose.yaml up -d --build`. No usar `down --volumes`: los volúmenes contienen datos del piloto.
-
-La clave SSH temporal usada para este despliegue se retiró del acceso `root`, de Hostinger y del equipo local tras las verificaciones. Para una nueva intervención se necesitará un acceso autorizado nuevamente.
-
-## Panel en Netlify
-
-`netlify.toml` compila `@sainsa/web`, publica `apps/web/dist`, configura `VITE_API_BASE` hacia la API HTTPS del piloto y permite recargar rutas del panel. En la verificación inicial, el panel se había publicado manualmente en `https://sensational-cat-5f1164.netlify.app/`, pero solo se comprobó la pantalla de ingreso y el build aún usaba un origen API relativo.
-
-## Observación posterior del 7 de diciembre de 2026
-
-El panel publicado permitió iniciar sesión, ver conversaciones, tomar una para atención humana y encolar una respuesta. Esto supera la verificación limitada a la pantalla de ingreso, aunque no confirma los valores efectivos de `VITE_API_BASE` ni `WEB_ORIGIN` ni el método con que se creó la cuenta.
-
-La cola de n8n ya estaba publicada y reclamó un evento `whatsapp.text`. La ejecución 4639 llegó a `Send Staff Text`, que usó `WhatsApp account 2` y devolvió `Authorization failed - please check your credentials`. El evento y el mensaje terminaron en `failed`; no se confirmó la entrega por WhatsApp. El JSON actual del repositorio selecciona `WhatsApp account`, por lo que hay que revisar la credencial guardada en el flujo publicado antes de repetir la prueba. La configuración de n8n, el mensaje fallido y los secretos no se modificaron durante esta observación.
+En diciembre de 2026 Chrome clasificó temporalmente el dominio de Netlify como «Peligroso» y se presentó un reporte de página legítima a Google. El estado actual de esa clasificación no se verificó en esta actualización documental; no ignorar una advertencia del navegador si reaparece.

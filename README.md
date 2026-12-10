@@ -4,7 +4,9 @@ Piloto con WhatsApp Business Platform, n8n, PostgreSQL, Redis, panel React/Vite 
 
 ## Estado
 
-La API y el panel compilan. Las pruebas locales cubren cupos separados, reserva simultánea, códigos de reserva por WhatsApp, permisos de PDF, entrega limitada al aviso, pausa humana y deduplicación de recordatorios. El [estado de implementación](docs/implementation-status.md) distingue las pruebas locales de lo observado en el piloto desplegado. El panel publicado ya muestra conversaciones y permite tomar una conversación y encolar respuestas del asesor. El 7 de diciembre de 2026, una respuesta de prueba terminó en `failed`: la ejecución del [flujo de cola de n8n](docs/n8n-flows.md) informó `Authorization failed - please check your credentials` en `Send Staff Text`. No está confirmada la entrega de esa respuesta por WhatsApp.
+**Corte: 10 de diciembre de 2026.** El portal y la API están desplegados. Los tres [flujos de n8n](docs/n8n-flows.md) figuran publicados; las dos agendas de prueba de Google Calendar ya pasaron pruebas de sincronización. El catálogo tiene 18 paquetes con precio, una sede y siete documentos publicados con 13 fragmentos RAG. Aún faltan pruebas completas de reprogramación conversacional, entrega de PDF por WhatsApp y recordatorios aprobados. Consulte el [estado actual y los pendientes](docs/implementation-status.md) y el [inventario de la web de SAINSA](docs/sainsaips-inventario-web-2026-12-10.md).
+
+Antes de regenerar o importar flujos, compare los JSON del repositorio con la versión publicada en n8n. El [estado del proyecto](docs/implementation-status.md) registra las verificaciones y diferencias observadas.
 
 ## Desarrollo local
 
@@ -18,12 +20,12 @@ Requiere Node.js 22, PostgreSQL y Redis. No use datos de pacientes en este entor
 
 La API local utiliza `DATABASE_URL`, `REDIS_URL`, `WEB_ORIGIN`, `WORKFLOW_SECRET`, `HOST`, `PORT` y `DATA_DIR`. El panel utiliza `VITE_API_BASE`; solo debe contener la URL pública de la API, nunca credenciales. En desarrollo, `/api` se redirige a `http://localhost:3000` mediante Vite.
 
-## Despliegue y configuración pendiente
+## Despliegue y desarrollo
 
-- **Netlify:** `netlify.toml` compila `apps/web` y publica `apps/web/dist`. Configure `VITE_API_BASE` con la URL HTTPS de la API, terminada en `/api`.
-- **VPS:** despliegue la API tras un proxy HTTPS. La API escucha en `127.0.0.1:3000` de forma predeterminada, por lo que PostgreSQL, Redis y los PDF no necesitan exposición pública. Configure `WEB_ORIGIN` con el origen exacto del panel.
-- **PostgreSQL:** `db/001_core.sql` contiene el esquema principal. Verifique la instalación de `pgvector` antes de aplicar `db/002_pgvector.sql`. El tamaño del vector debe corresponder al modelo de embeddings elegido.
-- **n8n:** la entrada de WhatsApp y la cola procesaron mensajes de prueba; la cola está publicada y ejecutó un evento `whatsapp.text`. El envío del asesor falló por autenticación de la credencial seleccionada en `Send Staff Text`; revise esa credencial y el ID del número de prueba antes de repetir la prueba. Los JSON del repositorio seleccionan `WhatsApp account`, pero la ejecución observada en el servidor usó `WhatsApp account 2`: compruebe qué versión y credenciales están guardadas en n8n. Consulte [el estado de los flujos](docs/n8n-flows.md). Mantenga sin cambios `Dental Appointments`. Las plantillas de WhatsApp y Google Calendar siguen pendientes de una prueba completa.
+- **Netlify:** `netlify.toml` compila `apps/web` y publica `apps/web/dist` en `https://sensational-cat-5f1164.netlify.app/`. `VITE_API_BASE` apunta a la API HTTPS del VPS.
+- **VPS:** la API está detrás de Traefik en `https://api.srv1298580.hstgr.cloud`; PostgreSQL, Redis y los PDF permanecen dentro de la pila aislada. `WEB_ORIGIN` debe coincidir con el origen del portal. Consulte [el despliegue](docs/vps-deployment.md).
+- **PostgreSQL:** `db/001_core.sql` define el esquema; `db/002_pgvector.sql` define el índice vectorial. En el VPS se verificaron `pgvector` y los fragmentos RAG.
+- **n8n:** los tres flujos están publicados en el servidor, con `Google Calendar account` y calendarios separados para sede y domicilio. El estado de cada rama y las pruebas pendientes figuran en [el contrato de flujos](docs/n8n-flows.md). Mantenga sin cambios `Dental Appointments`.
 
 ## Seguridad del piloto
 
