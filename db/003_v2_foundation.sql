@@ -27,6 +27,8 @@ ALTER TABLE messages ADD COLUMN IF NOT EXISTS processing_status text NOT NULL DE
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS processing_attempts integer NOT NULL DEFAULT 0;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS processed_at timestamptz;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS processing_error text;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS processing_token uuid;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS processing_locked_until timestamptz;
 CREATE INDEX IF NOT EXISTS messages_processing_idx ON messages(processing_status, created_at)
   WHERE direction='inbound';
 

@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db.js';
-import { ApiError, requireWorkflow, uuid } from '../security.js';
+import { ApiError, phone, requireWorkflow, text, uuid } from '../security.js';
 
 const supportedKinds = new Set([
   'whatsapp.text', 'whatsapp.assistant.reply', 'whatsapp.appointment.confirmation',
@@ -17,6 +17,192 @@ type ClaimedEvent = {
 };
 
 export const v2Routes: FastifyPluginAsync = async (app) => {
+  app.post('/integration/v2/conversations/:id/handoff', async (request) => {
+    requireWorkflow(request);
+    const id=uuid((request.params as {id:string}).id);
+    const body=request.body as {reason?:unknown;correlationId?:unknown;requestId?:unknown};
+    const requestId=uuid(body?.requestId);
+    const reason=text(body?.reason,80);
+    const reasons=new Set(['requested','no_information','clinical_special','booking_problem',
+      'results_problem','complaint','commercial_conflict','system_failure']);
+    if (!reasons.has(reason)) throw new ApiError(400,'Motivo de transferencia inválido');
+    const correlationId=typeof body.correlationId==='string'
+      ? body.correlationId.slice(0,100) : null;
+    const client=await db.connect();
+    try {
+      await client.query('BEGIN');
+      const current=await client.query<{contact_id:string;mode:string}>(
+        'SELECT contact_id,mode FROM conversations WHERE id=$1 FOR UPDATE',[id]
+      );
+      if (!current.rowCount) throw new ApiError(404,'Conversación no encontrada');
+      const alreadyHuman=current.rows[0]!.mode==='human';
+      if (!alreadyHuman) {
+        await client.query(
+          "UPDATE conversations SET mode='human',assigned_to=NULL,status='open',updated_at=now() WHERE id=$1",[id]
+        );
+        await client.query(
+          `UPDATE conversation_state SET conversation_mode='human',state_version=state_version+1,
+             updated_at=now() WHERE conversation_id=$1`,[id]
+        );
+        await client.query(
+          `INSERT INTO integration_outbox(kind,dedupe_key,payload,priority)
+           VALUES('staff.notification',$1,$2,20) ON CONFLICT(dedupe_key) DO NOTHING`,
+          [`v2-handoff:${requestId}`,JSON.stringify({conversationId:id,reason,correlationId})]
+        );
+        await client.query(
+          `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,detail)
+           VALUES(NULL,'conversation.handoff.v2','conversation',$1,$2)`,
+          [id,JSON.stringify({reason,correlationId})]
+        );
+      }
+      await client.query('COMMIT');
+      return {success:true,mode:'human',alreadyHuman};
+    } catch(error) {
+      await client.query('ROLLBACK');throw error;
+    } finally {client.release();}
+  });
+
+  app.post('/integration/v2/incidents', async (request) => {
+    requireWorkflow(request);
+    const body=request.body as Record<string,unknown>;
+    const workflowName=text(body?.workflowName,100);
+    const errorCode=text(body?.errorCode,80);
+    const severity=text(body?.severity,20);
+    if (!['low','medium','high','critical'].includes(severity)) {
+      throw new ApiError(400,'Severidad inválida');
+    }
+    if (!/^[a-zA-Z0-9_.-]+$/.test(errorCode)) {
+      throw new ApiError(400,'Código de error inválido');
+    }
+    const correlationId=typeof body.correlationId==='string'
+      ? body.correlationId.slice(0,100) : null;
+    // Never accept raw exception messages, payloads, patient data or secrets.
+    const inserted=await db.query<{id:string}>(
+      `INSERT INTO v2_technical_incidents(correlation_id,workflow_name,error_code,severity)
+       VALUES($1,$2,$3,$4) RETURNING id`,
+      [correlationId,workflowName,errorCode,severity]
+    );
+    return {success:true,id:inserted.rows[0]!.id};
+  });
+
+  app.post('/integration/v2/inbound', async (request) => {
+    requireWorkflow(request);
+    const body = request.body as {events?: unknown};
+    if (!Array.isArray(body?.events) || body.events.length < 1 || body.events.length > 100) {
+      throw new ApiError(400, 'Se requieren entre 1 y 100 eventos');
+    }
+    const items = [];
+    for (const raw of body.events) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ApiError(400, 'Evento inválido');
+      const event = raw as Record<string, unknown>;
+      const externalId = text(event.externalId, 200);
+      if (event.eventType === 'status') {
+        items.push({externalId, status:'ignored_delivery_status'});
+        continue;
+      }
+      if (event.eventType !== 'message') throw new ApiError(400, 'Tipo de evento inválido');
+      const mobile = phone(event.phone);
+      const messageType = text(event.messageType, 40);
+      const allowed = ['text','button','list','flow_response'].includes(messageType);
+      const content = typeof event.body === 'string' ? event.body.trim().slice(0, 4096) : '';
+      const interactiveId = typeof event.interactiveId === 'string'
+        ? event.interactiveId.trim().slice(0, 200) : '';
+      const name = typeof event.name === 'string' && event.name.trim()
+        ? event.name.trim().slice(0, 150) : `Contacto ${mobile}`;
+      const client = await db.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [mobile]);
+        await client.query(
+          `INSERT INTO contacts(full_name,phone_e164) VALUES($1,$2)
+           ON CONFLICT(phone_e164) DO NOTHING`, [name,mobile]
+        );
+        const conversation = await client.query<{id:string;contact_id:string;mode:string}>(
+          `INSERT INTO conversations(contact_id)
+           SELECT id FROM contacts WHERE phone_e164=$1
+           ON CONFLICT(contact_id,channel) DO UPDATE SET status='open',updated_at=now()
+           RETURNING id,contact_id,mode`, [mobile]
+        );
+        const current = conversation.rows[0]!;
+        const inserted = await client.query<{id:string;processing_status:string}>(
+          `INSERT INTO messages(conversation_id,external_id,direction,kind,body,metadata,processing_status)
+           VALUES($1,$2,'inbound','text',$3,$4,$5)
+           ON CONFLICT(external_id) DO NOTHING RETURNING id,processing_status`,
+          [current.id,externalId,content || interactiveId,
+            JSON.stringify({messageType,interactiveId,supported:allowed}),
+            current.mode === 'human' ? 'human' : 'unprocessed']
+        );
+        const previous = inserted.rowCount ? inserted.rows[0]! : (
+          await client.query<{id:string;processing_status:string;conversation_id:string}>(
+            'SELECT id,processing_status,conversation_id FROM messages WHERE external_id=$1', [externalId]
+          )
+        ).rows[0]!;
+        if (!inserted.rowCount && 'conversation_id' in previous && previous.conversation_id !== current.id) {
+          throw new ApiError(409, 'Identificador de mensaje asociado a otra conversación');
+        }
+        await client.query('COMMIT');
+        items.push({externalId,messageId:previous.id,conversationId:current.id,
+          contactId:current.contact_id,mode:current.mode,duplicate:!inserted.rowCount,
+          processingStatus:previous.processing_status,supported:allowed});
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally { client.release(); }
+    }
+    return {items};
+  });
+
+  app.post('/integration/v2/messages/claim', async (request) => {
+    requireWorkflow(request);
+    const limit = (request.body as {limit?:unknown} | undefined)?.limit ?? 20;
+    if (!Number.isInteger(limit) || Number(limit)<1 || Number(limit)>100) {
+      throw new ApiError(400,'El límite debe estar entre 1 y 100');
+    }
+    const token = randomUUID();
+    const claimed = await db.query(
+      `WITH next AS (
+         SELECT m.id FROM messages m JOIN conversations v ON v.id=m.conversation_id
+         WHERE m.direction='inbound' AND v.mode='bot'
+           AND (m.processing_status IN ('unprocessed','failed')
+             OR (m.processing_status='processing' AND m.processing_locked_until<now()))
+           AND m.processing_attempts<5
+           AND NOT EXISTS (
+             SELECT 1 FROM messages older WHERE older.conversation_id=m.conversation_id
+               AND older.direction='inbound' AND (older.created_at,older.id)<(m.created_at,m.id)
+               AND older.processing_status IN ('unprocessed','failed','processing'))
+         ORDER BY m.created_at,m.id FOR UPDATE OF m SKIP LOCKED LIMIT $1
+       )
+       UPDATE messages m SET processing_status='processing',
+         processing_attempts=m.processing_attempts+1,processing_token=$2,
+         processing_locked_until=now()+interval '5 minutes'
+       FROM next WHERE m.id=next.id
+       RETURNING m.id,m.conversation_id,m.body,m.metadata,m.processing_token,m.processing_locked_until`,
+      [limit,token]
+    );
+    return {items:claimed.rows};
+  });
+
+  app.post('/integration/v2/messages/:id/complete', async (request) => {
+    requireWorkflow(request);
+    const id=uuid((request.params as {id:string}).id);
+    const body=request.body as {claimToken?:unknown;success?:unknown;errorCode?:unknown};
+    const claimToken=uuid(body?.claimToken);
+    if (typeof body.success!=='boolean') throw new ApiError(400,'success debe ser booleano');
+    const status=body.success ? 'processed' : 'failed';
+    const errorCode=typeof body.errorCode==='string'
+      ? body.errorCode.replace(/[^a-zA-Z0-9_.-]/g,'').slice(0,80) : 'PROCESSING_FAILED';
+    const result=await db.query(
+      `UPDATE messages SET processing_status=$3,processed_at=CASE WHEN $4 THEN now() ELSE processed_at END,
+         processing_error=CASE WHEN $4 THEN NULL ELSE $5 END,
+         processing_token=NULL,processing_locked_until=NULL
+       WHERE id=$1 AND processing_status='processing' AND processing_token=$2
+         AND processing_locked_until>now() RETURNING id`,
+      [id,claimToken,status,body.success,errorCode]
+    );
+    if (!result.rowCount) throw new ApiError(409,'Reclamo vencido o perteneciente a otro consumidor');
+    return {success:body.success,status};
+  });
+
   // These routes are dormant until a separately validated V2 dispatcher calls them.
   app.post('/integration/v2/outbox/claim', async (request) => {
     requireWorkflow(request);
