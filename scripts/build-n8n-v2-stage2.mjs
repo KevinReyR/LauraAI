@@ -96,14 +96,38 @@ await save('wf-02-ai-orchestrator.json','AI Orchestrator & Conversation State',[
   code('Knowledge Intent Only',640,-80,`return $input.all().filter(item=>item.json.ai?.intents?.includes('faq'));`),
   code('Commercial Intent Only',640,160,`return $input.all().filter(item=>
     !item.json.ai?.intents?.includes('faq')&&item.json.ai?.intents?.includes('exam_search'));`),
+  code('On-site Intent Only',640,320,`return $input.all().filter(item=>
+    !item.json.ai?.intents?.includes('faq')&&!item.json.ai?.intents?.includes('exam_search')&&
+    item.json.ai?.intents?.includes('onsite_booking'));`),
+  code('Home Intent Only',640,480,`return $input.all().filter(item=>
+    !item.json.ai?.intents?.includes('faq')&&!item.json.ai?.intents?.includes('exam_search')&&
+    !item.json.ai?.intents?.includes('onsite_booking')&&
+    item.json.ai?.intents?.includes('home_booking'));`),
+  code('Management Intent Only',640,640,`return $input.all().filter(item=>
+    !item.json.ai?.intents?.some(v=>['faq','exam_search','onsite_booking','home_booking'].includes(v))&&
+    item.json.ai?.intents?.some(v=>
+      ['appointment_query','appointment_reschedule','appointment_cancel'].includes(v)));`),
   code('Other Intent Only',640,400,`return $input.all().filter(item=>
-    !item.json.ai?.intents?.includes('faq')&&!item.json.ai?.intents?.includes('exam_search'));`),
+    !item.json.ai?.intents?.some(v=>['faq','exam_search','onsite_booking','home_booking',
+      'appointment_query','appointment_reschedule','appointment_cancel'].includes(v)));`),
   code('Knowledge Workflow Input',860,-80,`return $input.all().map((item,index)=>({json:{question:item.json.safeBody},
     pairedItem:{item:index}}));`),
   code('Commercial Workflow Input',860,160,`return $input.all().map((item,index)=>({json:{action:'search',
     query:item.json.safeBody},pairedItem:{item:index}}));`),
+  code('On-site Workflow Input',860,320,`return $input.all().map((item,index)=>({json:{
+    action:'message',id:item.json.id,processing_token:item.json.processing_token,
+    ai:item.json.ai},pairedItem:{item:index}}));`),
+  code('Home Workflow Input',860,480,`return $input.all().map((item,index)=>({json:{
+    action:'message',id:item.json.id,processing_token:item.json.processing_token,
+    ai:item.json.ai},pairedItem:{item:index}}));`),
+  code('Management Workflow Input',860,640,`return $input.all().map((item,index)=>({json:{
+    action:'message',id:item.json.id,processing_token:item.json.processing_token,
+    ai:item.json.ai},pairedItem:{item:index}}));`),
   {...call('Run Approved Knowledge','SAINSA_V2_WF03_ID',1080,-80),onError:'continueRegularOutput'},
   {...call('Run Official Catalog','SAINSA_V2_WF04_ID',1080,160),onError:'continueRegularOutput'},
+  call('Run On-site Booking','SAINSA_V2_WF05_ID',1080,320),
+  call('Run Home Booking','SAINSA_V2_WF06_ID',1080,480),
+  call('Run Appointment Management','SAINSA_V2_WF07_ID',1080,640),
   code('Knowledge Decision',1300,-80,`return $input.all().map((item,index)=>{
     const source=$('Knowledge Intent Only').item.json;
     return {json:{id:source.id,processing_token:source.processing_token,ai:source.ai,
@@ -112,7 +136,10 @@ await save('wf-02-ai-orchestrator.json','AI Orchestrator & Conversation State',[
   code('Catalog Decision',1300,160,`return $input.all().map((item,index)=>{
     const source=$('Commercial Intent Only').item.json;
     return {json:{id:source.id,processing_token:source.processing_token,ai:source.ai,
-      context:{catalogServiceId:item.json.ambiguous?null:item.json.items?.[0]?.id||null}},
+      context:{catalogServiceId:item.json.ambiguous?null:item.json.items?.[0]?.id||null,
+        catalogAmbiguous:item.json.ambiguous===true,
+        catalogNotFound:!item.json.items?.length,
+        catalogCandidateIds:item.json.ambiguous?item.json.items?.slice(0,3).map(v=>v.id):[]}},
       pairedItem:{item:index}};
   });`),
   code('Ready for Reply',1520,160,`return $input.all();`),
@@ -125,7 +152,16 @@ await save('wf-02-ai-orchestrator.json','AI Orchestrator & Conversation State',[
   ...connections('Commercial Intent Only','Commercial Workflow Input','Run Official Catalog','Catalog Decision'),
   'Validated Intent Hint':{main:[[{node:'Knowledge Intent Only',type:'main',index:0},
     {node:'Commercial Intent Only',type:'main',index:0},
+    {node:'On-site Intent Only',type:'main',index:0},
+    {node:'Home Intent Only',type:'main',index:0},
+    {node:'Management Intent Only',type:'main',index:0},
     {node:'Other Intent Only',type:'main',index:0}]]},
+  'On-site Intent Only':{main:[[{node:'On-site Workflow Input',type:'main',index:0}]]},
+  'On-site Workflow Input':{main:[[{node:'Run On-site Booking',type:'main',index:0}]]},
+  'Home Intent Only':{main:[[{node:'Home Workflow Input',type:'main',index:0}]]},
+  'Home Workflow Input':{main:[[{node:'Run Home Booking',type:'main',index:0}]]},
+  'Management Intent Only':{main:[[{node:'Management Workflow Input',type:'main',index:0}]]},
+  'Management Workflow Input':{main:[[{node:'Run Appointment Management',type:'main',index:0}]]},
   'Catalog Decision':{main:[[{node:'Ready for Reply',type:'main',index:0}]]},
   'Other Intent Only':{main:[[{node:'Ready for Reply',type:'main',index:0}]]},
   'Each Incoming Message':{main:[[{node:'Quick Response Only',type:'main',index:0},
@@ -185,13 +221,21 @@ await save('wf-04-exams-quotes.json','Exams Packages & Quotes',commercial,commer
 for(const [number,title,kind] of [['05','On-site Appointments','sede'],['06','Home Appointments','domicilio']])
   await save(`wf-${number}-${kind}-appointments.json`,title,[
     trigger('Booking Input'),
+    code('Offer Action Only',-720,-120,`return $input.all().filter(item=>item.json.action==='offer');`),
+    code('Message Action Only',-720,120,`return $input.all().filter(item=>item.json.action==='message');`),
     api('Generate Official Offers','POST',"'offers'",-520,0,
       `({phone:$json.phone,conversationId:$json.conversationId,kind:'${kind}',
         serviceId:$json.serviceId,appointmentId:$json.appointmentId,date:$json.date,
-        locationId:$json.locationId,address:$json.address,coverageZoneId:$json.coverageZoneId})`)
-  ],connections('Booking Input','Generate Official Offers'));
+        locationId:$json.locationId,address:$json.address,coverageZoneId:$json.coverageZoneId})`),
+    api('Confirm Booking Message','POST',"'messages/' + $json.id + '/respond'",-520,120,
+      '({claimToken:$json.processing_token,ai:$json.ai})')
+  ],{'Booking Input':{main:[[{node:'Offer Action Only',type:'main',index:0},
+    {node:'Message Action Only',type:'main',index:0}]]},
+    ...connections('Offer Action Only','Generate Official Offers'),
+    ...connections('Message Action Only','Confirm Booking Message')});
 
 const management=[trigger('Management Input'),
+  code('Message Management Only',-560,-480,`return $input.all().filter(item=>item.json.action==='message');`),
   filter('Redeem Only','redeem',-560,-240),
   filter('Cancellation Prepare Only','cancel_prepare',-560,0),
   filter('Cancellation Confirm Only','cancel_confirm',-560,240),
@@ -203,13 +247,17 @@ const management=[trigger('Management Input'),
   api('Confirm Cancellation','POST',"'appointments/' + $json.appointmentId + '/cancel/confirm'",-320,240,
     '({phone:$json.phone,requestId:$json.requestId,code:$json.code})'),
   api('Change Confirmed Appointment','POST',"'appointments/' + $json.appointmentId + '/change'",-320,480,
-    '({phone:$json.phone,expectedVersion:$json.expectedVersion,ruleId:$json.ruleId,startsAt:$json.startsAt,address:$json.address,coverageZoneId:$json.coverageZoneId,quoteId:$json.quoteId,confirmedTotalCents:$json.confirmedTotalCents,confirmed:true})')];
+    '({phone:$json.phone,expectedVersion:$json.expectedVersion,ruleId:$json.ruleId,startsAt:$json.startsAt,address:$json.address,coverageZoneId:$json.coverageZoneId,quoteId:$json.quoteId,confirmedTotalCents:$json.confirmedTotalCents,confirmed:true})'),
+  api('Confirm Management Message','POST',"'messages/' + $json.id + '/respond'",-320,-480,
+    '({claimToken:$json.processing_token,ai:$json.ai})')];
 const managementLinks={};for(const pair of [['Redeem Only','Redeem Official Offer'],
   ['Cancellation Prepare Only','Prepare Cancellation'],['Cancellation Confirm Only','Confirm Cancellation'],
   ['Change Appointment Only','Change Confirmed Appointment']])
   branch(managementLinks,...pair);
-for(const name of ['Redeem Only','Cancellation Prepare Only','Cancellation Confirm Only','Change Appointment Only'])
+for(const name of ['Message Management Only','Redeem Only','Cancellation Prepare Only',
+  'Cancellation Confirm Only','Change Appointment Only'])
   branch(managementLinks,'Management Input',name);
+branch(managementLinks,'Message Management Only','Confirm Management Message');
 await save('wf-07-appointment-management.json','Appointment Management',management,managementLinks);
 
 await save('wf-09-secure-results.json','Secure Laboratory Results',[

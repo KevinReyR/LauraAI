@@ -193,6 +193,45 @@
       }
     },
     {
+      "id": "13806000-8f79-4d36-a487-89d110c4f968",
+      "name": "On-site Intent Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        320
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>\n    !item.json.ai?.intents?.includes('faq')&&!item.json.ai?.intents?.includes('exam_search')&&\n    item.json.ai?.intents?.includes('onsite_booking'));"
+      }
+    },
+    {
+      "id": "15844433-d75e-4dc4-a948-555809967bc0",
+      "name": "Home Intent Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        480
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>\n    !item.json.ai?.intents?.includes('faq')&&!item.json.ai?.intents?.includes('exam_search')&&\n    !item.json.ai?.intents?.includes('onsite_booking')&&\n    item.json.ai?.intents?.includes('home_booking'));"
+      }
+    },
+    {
+      "id": "b1d8366b-8424-483e-a398-34c16e704566",
+      "name": "Management Intent Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        640
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>\n    !item.json.ai?.intents?.some(v=>['faq','exam_search','onsite_booking','home_booking'].includes(v))&&\n    item.json.ai?.intents?.some(v=>\n      ['appointment_query','appointment_reschedule','appointment_cancel'].includes(v)));"
+      }
+    },
+    {
       "id": "20ac3a1e-8ac7-4692-a417-92e05a06af02",
       "name": "Other Intent Only",
       "type": "n8n-nodes-base.code",
@@ -202,7 +241,7 @@
         400
       ],
       "parameters": {
-        "jsCode": "return $input.all().filter(item=>\n    !item.json.ai?.intents?.includes('faq')&&!item.json.ai?.intents?.includes('exam_search'));"
+        "jsCode": "return $input.all().filter(item=>\n    !item.json.ai?.intents?.some(v=>['faq','exam_search','onsite_booking','home_booking',\n      'appointment_query','appointment_reschedule','appointment_cancel'].includes(v)));"
       }
     },
     {
@@ -229,6 +268,45 @@
       ],
       "parameters": {
         "jsCode": "return $input.all().map((item,index)=>({json:{action:'search',\n    query:item.json.safeBody},pairedItem:{item:index}}));"
+      }
+    },
+    {
+      "id": "1cb72110-99a8-4a3b-a274-9eb9a1e9a104",
+      "name": "On-site Workflow Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        320
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((item,index)=>({json:{\n    action:'message',id:item.json.id,processing_token:item.json.processing_token,\n    ai:item.json.ai},pairedItem:{item:index}}));"
+      }
+    },
+    {
+      "id": "986ed256-21d0-4edf-adab-20abf789ca47",
+      "name": "Home Workflow Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        480
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((item,index)=>({json:{\n    action:'message',id:item.json.id,processing_token:item.json.processing_token,\n    ai:item.json.ai},pairedItem:{item:index}}));"
+      }
+    },
+    {
+      "id": "4db97b91-37f2-4e37-a336-2192c3a220cf",
+      "name": "Management Workflow Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        640
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((item,index)=>({json:{\n    action:'message',id:item.json.id,processing_token:item.json.processing_token,\n    ai:item.json.ai},pairedItem:{item:index}}));"
       }
     },
     {
@@ -276,6 +354,69 @@
       "onError": "continueRegularOutput"
     },
     {
+      "id": "fd91a57e-7285-4042-afa7-e6a8efb50b36",
+      "name": "Run On-site Booking",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1080,
+        320
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $env.SAINSA_V2_WF05_ID }}",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "b6242f9d-bf50-4516-a15b-ef374d678849",
+      "name": "Run Home Booking",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1080,
+        480
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $env.SAINSA_V2_WF06_ID }}",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "a8dc2c4f-2443-4e58-a464-ea97e775b107",
+      "name": "Run Appointment Management",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1080,
+        640
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $env.SAINSA_V2_WF07_ID }}",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
       "id": "b0061f6f-788e-468c-a93c-91fe642b24d9",
       "name": "Knowledge Decision",
       "type": "n8n-nodes-base.code",
@@ -298,7 +439,7 @@
         160
       ],
       "parameters": {
-        "jsCode": "return $input.all().map((item,index)=>{\n    const source=$('Commercial Intent Only').item.json;\n    return {json:{id:source.id,processing_token:source.processing_token,ai:source.ai,\n      context:{catalogServiceId:item.json.ambiguous?null:item.json.items?.[0]?.id||null}},\n      pairedItem:{item:index}};\n  });"
+        "jsCode": "return $input.all().map((item,index)=>{\n    const source=$('Commercial Intent Only').item.json;\n    return {json:{id:source.id,processing_token:source.processing_token,ai:source.ai,\n      context:{catalogServiceId:item.json.ambiguous?null:item.json.items?.[0]?.id||null,\n        catalogAmbiguous:item.json.ambiguous===true,\n        catalogNotFound:!item.json.items?.length,\n        catalogCandidateIds:item.json.ambiguous?item.json.items?.slice(0,3).map(v=>v.id):[]}},\n      pairedItem:{item:index}};\n  });"
       }
     },
     {
@@ -500,7 +641,88 @@
             "index": 0
           },
           {
+            "node": "On-site Intent Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Home Intent Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Management Intent Only",
+            "type": "main",
+            "index": 0
+          },
+          {
             "node": "Other Intent Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On-site Intent Only": {
+      "main": [
+        [
+          {
+            "node": "On-site Workflow Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On-site Workflow Input": {
+      "main": [
+        [
+          {
+            "node": "Run On-site Booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Home Intent Only": {
+      "main": [
+        [
+          {
+            "node": "Home Workflow Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Home Workflow Input": {
+      "main": [
+        [
+          {
+            "node": "Run Home Booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Management Intent Only": {
+      "main": [
+        [
+          {
+            "node": "Management Workflow Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Management Workflow Input": {
+      "main": [
+        [
+          {
+            "node": "Run Appointment Management",
             "type": "main",
             "index": 0
           }

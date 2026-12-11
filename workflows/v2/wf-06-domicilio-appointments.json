@@ -14,6 +14,32 @@
       "parameters": {}
     },
     {
+      "id": "5cef772d-45b9-4d03-aa7f-cbb0ad415535",
+      "name": "Offer Action Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -720,
+        -120
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.action==='offer');"
+      }
+    },
+    {
+      "id": "32a5bb68-71c3-4bca-a7f1-74b0ca8e2c65",
+      "name": "Message Action Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -720,
+        120
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.action==='message');"
+      }
+    },
+    {
       "id": "c0d27675-6325-41c0-af22-e21739211cf7",
       "name": "Generate Official Offers",
       "type": "n8n-nodes-base.httpRequest",
@@ -39,6 +65,33 @@
         "jsonBody": "={{ JSON.stringify(({phone:$json.phone,conversationId:$json.conversationId,kind:'domicilio',\n        serviceId:$json.serviceId,appointmentId:$json.appointmentId,date:$json.date,\n        locationId:$json.locationId,address:$json.address,coverageZoneId:$json.coverageZoneId})) }}",
         "options": {}
       }
+    },
+    {
+      "id": "ffe8b52f-4146-4045-a8c6-1969af18911a",
+      "name": "Confirm Booking Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -520,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('messages/' + $json.id + '/respond') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$json.processing_token,ai:$json.ai})) }}",
+        "options": {}
+      }
     }
   ],
   "connections": {
@@ -46,7 +99,34 @@
       "main": [
         [
           {
+            "node": "Offer Action Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Message Action Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Offer Action Only": {
+      "main": [
+        [
+          {
             "node": "Generate Official Offers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message Action Only": {
+      "main": [
+        [
+          {
+            "node": "Confirm Booking Message",
             "type": "main",
             "index": 0
           }

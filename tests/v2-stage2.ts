@@ -46,6 +46,21 @@ async function processMessage(body:string){
   assert.equal(result.statusCode,200,result.body);
   return {message,result:result.json() as {response:string;intents:string[];stage:string}};
 }
+async function processForPhone(number:string,body:string,context:Record<string,unknown>,
+  intent='exam_search'){
+  const inbound=await post('/inbound',{events:[{eventType:'message',
+    externalId:randomUUID(),phone:number,messageType:'text',body}]});
+  assert.equal(inbound.statusCode,200,inbound.body);
+  const message=inbound.json().items[0] as {messageId:string;conversationId:string;
+    contactId:string};
+  const claimed=await post('/messages/claim',{limit:20});
+  const item=claimed.json().items.find((value:{id:string})=>value.id===message.messageId);
+  assert.ok(item);
+  const answered=await post(`/messages/${message.messageId}/respond`,{
+    claimToken:item.processing_token,ai:{intents:[intent]},context});
+  assert.equal(answered.statusCode,200,answered.body);
+  return {message,response:answered.json().response as string};
+}
 try {
   const first=await processMessage('Hola');
   assert.match(first.result.response,/Buen día, te saludamos de SAINSA IPS/);
@@ -153,6 +168,40 @@ try {
   await db.query('INSERT INTO v2_packages(service_id) VALUES($1)',[packageId]);
   for(const id of [service,glucose,creatinine])
     await db.query(`INSERT INTO v2_package_components(package_id,exam_id) VALUES($1,$2)`,[packageId,id]);
+  const hemogramFull=(await db.query<{id:string}>(`INSERT INTO services
+    (name,category,price_cop,is_test) VALUES('Hemograma completo','clinico',29000,false)
+    RETURNING id`)).rows[0]!.id;
+  await db.query(`INSERT INTO v2_exams(service_id,code,home_eligible)
+    VALUES($1,'HEMO_COMPLETO',true)`,[hemogramFull]);
+  const ambiguousPhone='+57314'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  const ambiguous=await processForPhone(ambiguousPhone,'¿Cuánto cuesta hemo?',{
+    catalogAmbiguous:true,catalogCandidateIds:[service,hemogramFull]});
+  assert.match(ambiguous.response,/varias opciones/i);
+  assert.match(ambiguous.response,/Hemograma completo/);
+  const prematureQuote=await db.query<{count:number}>(`SELECT count(*)::int AS count
+    FROM v2_quotes WHERE contact_id=$1`,[ambiguous.message.contactId]);
+  assert.equal(prematureQuote.rows[0]!.count,0);
+  const missingPhone='+57315'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  const missing=await processForPhone(missingPhone,'Precio del examen inexistente XQZ',
+    {catalogNotFound:true});
+  assert.match(missing.response,/No encuentro ese examen/i);
+  const missingMode=await db.query<{mode:string}>(
+    'SELECT mode FROM conversations WHERE id=$1',[missing.message.conversationId]);
+  assert.equal(missingMode.rows[0]!.mode,'human');
+  const resumeDate=nextDate(10);
+  await db.query(`INSERT INTO availability_rules
+    (kind,service_id,location_id,weekday,start_time,end_time,slot_minutes,capacity)
+    VALUES('sede',$1,$2,$3,'11:00','12:00',30,1)`,
+    [service,location,weekday(resumeDate)]);
+  const resumePhone='+57316'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  const starting=await processForPhone(resumePhone,'Quiero agendar hemograma',{},
+    'onsite_booking');
+  assert.match(starting.response,/fecha/i);
+  const interrupted=await processForPhone(resumePhone,'¿Cuánto cuesta el hemograma?',{},
+    'exam_search');
+  assert.match(interrupted.response,/Cotización/i);
+  const resumed=await processForPhone(resumePhone,resumeDate,{},'unknown');
+  assert.match(resumed.response,/Cupos disponibles/i);
   const quoted=await processMessage('¿Cuánto cuesta Hemograma y Glucosa?');
   assert.match(quoted.result.response,/Cotización/);
   assert.match(quoted.result.response,/37\.000/);

@@ -18,6 +18,25 @@ const model=await run(orchestrator,'Needs Intent Model',messages);
 assert.deepEqual(quick.map(item=>item.json.id),['a','c']);
 assert.deepEqual(model.map(item=>item.json.id),['b']);
 assert.ok(!model[0].json.safeBody.includes('patient@test.invalid'));
+const classified=[{json:{ai:{intents:['onsite_booking']}}},
+  {json:{ai:{intents:['home_booking']}}},
+  {json:{ai:{intents:['appointment_reschedule']}}},
+  {json:{ai:{intents:['greeting']}}}];
+for(const [name,index] of [['On-site Intent Only',0],['Home Intent Only',1],
+  ['Management Intent Only',2],['Other Intent Only',3]]){
+  const routed=await run(orchestrator,name,classified);
+  assert.equal(routed.length,1,`${name} must receive exactly one item`);
+  assert.deepEqual(routed[0].json,classified[index].json);
+}
+for(const [file,route] of [['wf-05-sede-appointments.json','Run On-site Booking'],
+  ['wf-06-domicilio-appointments.json','Run Home Booking'],
+  ['wf-07-appointment-management.json','Run Appointment Management']]){
+  const child=await flow(file);
+  assert.ok(orchestrator.nodes.some(node=>node.name===route));
+  const action=file.startsWith('wf-07')?'Message Management Only':'Message Action Only';
+  assert.equal((await run(child,action,[{json:{action:'message'}}])).length,1);
+  assert.equal((await run(child,action,[{json:{action:'offer'}}])).length,0);
+}
 const dispatcher=await flow('wf-11-outbox-dispatcher.json');
 const events=await run(dispatcher,'Each V2 Event',[{json:{items:[
   {id:'1',kind:'whatsapp.assistant.reply'},

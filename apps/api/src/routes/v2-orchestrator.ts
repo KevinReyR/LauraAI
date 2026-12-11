@@ -91,6 +91,17 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
     if(JSON.stringify(context).length>500) throw new ApiError(400,'Contexto excesivo');
     const knowledgeSourceId=context.knowledgeSourceId?uuid(context.knowledgeSourceId):null;
     const catalogServiceId=context.catalogServiceId?uuid(context.catalogServiceId):null;
+    if(context.catalogCandidateIds!==undefined&&
+      (!Array.isArray(context.catalogCandidateIds)||context.catalogCandidateIds.length>3))
+      throw new ApiError(400,'Candidatos de catálogo inválidos');
+    const catalogCandidateIds=Array.isArray(context.catalogCandidateIds)
+      ? context.catalogCandidateIds.map(uuid):[];
+    if(context.catalogAmbiguous!==undefined&&typeof context.catalogAmbiguous!=='boolean')
+      throw new ApiError(400,'Ambigüedad inválida');
+    if(context.catalogNotFound!==undefined&&typeof context.catalogNotFound!=='boolean')
+      throw new ApiError(400,'Resultado de catálogo inválido');
+    const catalogAmbiguous=context.catalogAmbiguous===true;
+    const catalogNotFound=context.catalogNotFound===true;
     const client=await db.connect();
     try {
       await client.query('BEGIN');
@@ -130,6 +141,10 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       // continues the current rescheduling task without reasking for the service.
       if (intents[0]==='unknown' && state.current_intent==='appointment_reschedule' &&
           dateFromMessage(current.body)) intents=['appointment_reschedule'];
+      const suspendedBooking=state.pending_intents.find(intent=>
+        intent==='onsite_booking'||intent==='home_booking') as Intent|undefined;
+      if(intents[0]==='unknown'&&suspendedBooking&&dateFromMessage(current.body))
+        intents=[suspendedBooking];
       if (intents[0]==='unknown' && state.current_intent==='exam_search' &&
           dateFromMessage(current.body)) intents=['exam_search'];
       if (intents[0]==='unknown' && state.current_intent==='exam_search' &&
@@ -142,6 +157,10 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         intents=[state.current_intent as Intent];
       let response='';
       let nextIntent:Intent=intents[0]!;
+      const pausedBooking=(state.current_intent==='onsite_booking'||
+        state.current_intent==='home_booking')&&
+        ['exam_search','faq'].includes(nextIntent)&&
+        /\b(precio|cuanto cuesta|horario|preparacion)\b/.test(input);
       let stage='idle';
       let appointmentId=state.appointment_id;
       let requestedDate: string|null=null;
@@ -150,6 +169,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       let selectedLocation=state.selected_location;
       let pendingConfirmation=state.pending_confirmation;
       let quoteId=state.quote_id;
+      let catalogCandidates:Array<{id:string;name:string}>=[];
       if (/\bdomicilio|en mi casa|a mi casa\b/.test(input)) selectedModality='domicilio';
       else if (/\bsede|presencial\b/.test(input)) selectedModality='sede';
       if (intents.some(intent=>['exam_search','onsite_booking','home_booking'].includes(intent))) {
@@ -160,7 +180,15 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
              (y.synonym IS NOT NULL AND position(lower(y.synonym) in $1)>0)
              OR (s.id=$2 AND EXISTS(SELECT 1 FROM v2_exams e WHERE e.service_id=s.id)))
            ORDER BY s.name LIMIT 20`,[input,catalogServiceId]);
-        if (matchedService.rowCount) {
+        catalogCandidates=matchedService.rows;
+        if(catalogAmbiguous&&catalogCandidates.length<2&&catalogCandidateIds.length>1){
+          const alternatives=await client.query<{id:string;name:string}>(
+            `SELECT id,name FROM services WHERE id=ANY($1::uuid[]) AND active=true
+             ORDER BY name`,[catalogCandidateIds]);
+          catalogCandidates=alternatives.rows;
+        }
+        if (matchedService.rowCount&&!(catalogAmbiguous&&
+          !/\b(y|mas|tambien)\b|,|\+/.test(input))) {
           const ids=matchedService.rows.map(row=>row.id);
           selectedServices=/\b(quita|quitale|elimina|sin)\b/.test(input)
             ? selectedServices.filter(item=>!ids.includes(item))
@@ -386,7 +414,21 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         }
       } else if (nextIntent==='exam_search') {
         requestedDate=dateFromMessage(current.body);
-        if (!selectedServices.length) {
+        if(catalogAmbiguous&&!/\b(y|mas|tambien)\b|,|\+/.test(input)&&
+          catalogCandidates.length>1){
+          stage='select_service';
+          response=`Encontré varias opciones: ${catalogCandidates.slice(0,3)
+            .map(row=>row.name).join(', ')}. ¿Cuál necesitas?`;
+        } else if(catalogNotFound&&!catalogCandidates.length&&!selectedServices.length){
+          response='No encuentro ese examen en el catálogo aprobado. Te comunico con Recepción para confirmarlo.';
+          await client.query(`UPDATE conversations SET mode='human',assigned_to=NULL,
+            updated_at=now() WHERE id=$1`,[current.conversation_id]);
+          await client.query(`INSERT INTO integration_outbox(kind,dedupe_key,payload,
+            consumer_version,priority) VALUES('staff.notification',$1,$2,2,20)
+            ON CONFLICT(dedupe_key) DO NOTHING`,[`v2-no-service:${id}`,
+            JSON.stringify({conversationId:current.conversation_id,reason:'no_service'})]);
+          nextIntent='human_handoff';
+        } else if (!selectedServices.length) {
           stage='select_service';
           response='Claro. ¿Qué examen o paquete necesitas?';
         } else {
@@ -473,7 +515,10 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         conversation_mode=$7,selected_services=$8,selected_modality=$9,selected_location=$10,
         pending_confirmation=$11,quote_id=$12,
         state_version=state_version+1,last_interaction=now(),updated_at=now()
-        WHERE conversation_id=$1`,[current.conversation_id,nextIntent,intents.slice(1),stage,
+        WHERE conversation_id=$1`,[current.conversation_id,nextIntent,
+        pausedBooking?[state.current_intent]:
+          ['exam_search','faq'].includes(nextIntent)&&suspendedBooking
+            ?[suspendedBooking]:intents.slice(1),stage,
         appointmentId,requestedDate,nextIntent==='human_handoff'?'human':'bot',selectedServices,
         selectedModality,selectedLocation,JSON.stringify(pendingConfirmation),quoteId]);
       await client.query(`INSERT INTO integration_outbox(kind,dedupe_key,payload,consumer_version,priority)

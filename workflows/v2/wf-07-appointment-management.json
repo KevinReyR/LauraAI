@@ -14,6 +14,19 @@
       "parameters": {}
     },
     {
+      "id": "18574334-f465-4909-ad1d-4ab93b20ccb2",
+      "name": "Message Management Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        -480
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.action==='message');"
+      }
+    },
+    {
       "id": "3cfbd4d1-fb15-4045-a007-5f04edf65c1b",
       "name": "Redeem Only",
       "type": "n8n-nodes-base.code",
@@ -172,6 +185,33 @@
         "jsonBody": "={{ JSON.stringify(({phone:$json.phone,expectedVersion:$json.expectedVersion,ruleId:$json.ruleId,startsAt:$json.startsAt,address:$json.address,coverageZoneId:$json.coverageZoneId,quoteId:$json.quoteId,confirmedTotalCents:$json.confirmedTotalCents,confirmed:true})) }}",
         "options": {}
       }
+    },
+    {
+      "id": "743d56e2-e979-4af2-a308-811b8c07befe",
+      "name": "Confirm Management Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -320,
+        -480
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('messages/' + $json.id + '/respond') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$json.processing_token,ai:$json.ai})) }}",
+        "options": {}
+      }
     }
   ],
   "connections": {
@@ -223,6 +263,11 @@
       "main": [
         [
           {
+            "node": "Message Management Only",
+            "type": "main",
+            "index": 0
+          },
+          {
             "node": "Redeem Only",
             "type": "main",
             "index": 0
@@ -239,6 +284,17 @@
           },
           {
             "node": "Change Appointment Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message Management Only": {
+      "main": [
+        [
+          {
+            "node": "Confirm Management Message",
             "type": "main",
             "index": 0
           }

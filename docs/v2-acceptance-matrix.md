@@ -8,8 +8,8 @@
 | 2 | Consulta de un examen | Local | Catálogo y respuesta exacta en pruebas V2. |
 | 3 | Múltiples exámenes | Local | Tres ítems en cotización y total exacto. |
 | 4 | Error ortográfico | Local | `tests/v2-foundation.ts`: búsqueda tolerante. |
-| 5 | Examen ambiguo | Parcial | Contrato devuelve `ambiguous`; falta conversación conectada. |
-| 6 | Examen inexistente | Parcial | Búsqueda vacía; falta traslado conversacional conectado. |
+| 5 | Examen ambiguo | Local | La conversación presenta opciones y no crea cotización prematura. |
+| 6 | Examen inexistente | Local | Respuesta informa que no aparece en el catálogo y pasa la conversación a Recepción. |
 | 7 | Agregar examen | Local | Cotización con Glucosa y Creatinina; cambio confirmado de exámenes en cita individual desde el panel. |
 | 8 | Eliminar examen | Local | Se retira Creatinina y se recalcula; el cambio de cita exige total y versión vigentes. |
 | 9 | Comparar paquetes | Local | Alternativa más barata sin aplicación automática. |
@@ -41,8 +41,8 @@
 | 35 | Evento desconocido | Local | No puede completarse como éxito; WF-11 lo marca fallido. |
 | 36 | Resultado no autorizado | Local | Función apagada, identidad y consentimiento verificados. |
 | 37 | Instrucción maliciosa a IA | Parcial | Intención fuera de lista rechazada y mensaje procesable tras el rechazo; falta prueba conectada del modelo. |
-| 38 | Interrupción de agenda | Parcial | Estado persistente; faltan secuencias variadas. |
-| 39 | Retomar agenda | Parcial | Fecha posterior conserva servicio; faltan secuencias variadas. |
+| 38 | Interrupción de agenda | Local | Una pregunta de precio durante el agendamiento conserva la solicitud pendiente. |
+| 39 | Retomar agenda | Local | Una fecha posterior reanuda la reserva del mismo examen y ofrece cupos. |
 | 40 | Posible emergencia | Local | Dolor torácico y dificultad respiratoria obtienen orientación urgente, sin agendar. |
 | 41 | Reindexación fallida | Local | Versión previa permanece activa tras rechazo de versión. |
 | 42 | Cambio de cita con eventos pendientes | Parcial | Versionado y operación obsoleta implementados; falta Calendar conectado. |
