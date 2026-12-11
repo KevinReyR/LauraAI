@@ -13,12 +13,14 @@ import { appointmentRoutes } from './routes/appointments.js';
 import { resultRoutes } from './routes/results.js';
 import { integrationRoutes } from './routes/integration.js';
 import { v2Routes } from './routes/v2.js';
+import { v2CommercialRoutes } from './routes/v2-commercial.js';
+import { v2StateRoutes } from './routes/v2-state.js';
 
 const app = Fastify({ logger: true, bodyLimit: 1024 * 1024, trustProxy: true });
 await app.register(cors, {
   origin: config.webOrigin,
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Workflow-Secret'],
-  methods: ['GET','POST','PATCH','DELETE']
+  methods: ['GET','POST','PUT','PATCH','DELETE']
 });
 await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024, files: 1 } });
 
@@ -43,6 +45,8 @@ await app.register(appointmentRoutes, { prefix: '/api' });
 await app.register(resultRoutes, { prefix: '/api' });
 await app.register(integrationRoutes, { prefix: '/api' });
 await app.register(v2Routes, { prefix: '/api' });
+await app.register(v2CommercialRoutes, { prefix: '/api' });
+await app.register(v2StateRoutes, { prefix: '/api' });
 
 await mkdir(config.dataDir, { recursive: true });
 await redis.connect();

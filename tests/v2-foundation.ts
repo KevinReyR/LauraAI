@@ -9,6 +9,8 @@ if (!process.env.DATABASE_URL?.includes('sainsa_v2_test_')) {
 const { db } = await import('../apps/api/src/db.js');
 const { v2Routes } = await import('../apps/api/src/routes/v2.js');
 const { integrationRoutes } = await import('../apps/api/src/routes/integration.js');
+const { v2CommercialRoutes } = await import('../apps/api/src/routes/v2-commercial.js');
+const { v2StateRoutes } = await import('../apps/api/src/routes/v2-state.js');
 const { createSession } = await import('../apps/api/src/security.js');
 const app = Fastify();
 app.setErrorHandler((error, _request, reply) => {
@@ -16,6 +18,8 @@ app.setErrorHandler((error, _request, reply) => {
 });
 await app.register(v2Routes, {prefix:'/api'});
 await app.register(integrationRoutes, {prefix:'/api'});
+await app.register(v2CommercialRoutes, {prefix:'/api'});
+await app.register(v2StateRoutes, {prefix:'/api'});
 const headers = {'x-workflow-secret':process.env.WORKFLOW_SECRET!};
 const post = async (path:string, payload:unknown) => app.inject({
   method:'POST',url:`/api/integration/v2${path}`,headers,payload
@@ -36,6 +40,16 @@ try {
   assert.equal(items[1].duplicate,false);
   assert.equal(items[2].duplicate,false);
   assert.equal(items[1].conversationId,items[2].conversationId);
+  const statePath=`/api/integration/v2/conversations/${items[1].conversationId}/state`;
+  const firstState=await app.inject({method:'GET',url:statePath,headers});
+  assert.equal(Number(firstState.json().state.state_version),1);
+  const savedState=await app.inject({method:'PATCH',url:statePath,headers,
+    payload:{expectedVersion:1,changes:{currentIntent:'quote',conversationStage:'selecting'}}});
+  assert.equal(savedState.statusCode,200,savedState.body);
+  assert.equal(Number(savedState.json().state.state_version),2);
+  const staleState=await app.inject({method:'PATCH',url:statePath,headers,
+    payload:{expectedVersion:1,changes:{currentIntent:'booking'}}});
+  assert.equal(staleState.statusCode,409);
   await db.query(
     `INSERT INTO messages(conversation_id,external_id,direction,body)
      VALUES($1,$2,'inbound','Mensaje V1 ficticio')`,
@@ -70,6 +84,9 @@ try {
   });
   assert.equal(handoff.statusCode,200,handoff.body);
   assert.equal(handoff.json().mode,'human');
+  const pausedState=await app.inject({method:'PATCH',url:statePath,headers,
+    payload:{expectedVersion:3,changes:{currentIntent:'booking'}}});
+  assert.equal(pausedState.statusCode,409);
   const human=await post('/inbound',{events:[
     {eventType:'message',externalId:randomUUID(),phone,messageType:'image'}
   ]});
@@ -174,6 +191,12 @@ try {
     headers:{authorization:`Bearer ${token}`}});
   assert.equal(monitoring.statusCode,200,monitoring.body);
   assert.ok(Array.isArray(monitoring.json().incidents));
+  const admin=await db.query<{id:string}>(
+    `INSERT INTO staff_users(email,display_name,role,password_hash)
+     VALUES($1,'Administración ficticia','administracion','test-only') RETURNING id`,
+    [`admin-${randomUUID()}@example.test`]
+  );
+  const adminToken=await createSession(admin.rows[0]!.id);
   const location=await db.query<{id:string}>(
     "INSERT INTO locations(name,address) VALUES('Sede ficticia','Prueba') RETURNING id"
   );
@@ -211,6 +234,64 @@ try {
      WHERE kind='calendar.delete' AND payload->>'appointmentId'=$1`,[appointmentId]
   );
   assert.equal(calendarDelete.rows[0]!.consumer_version,2);
+
+  const examNames=['Hemograma','Glucosa','Creatinina'];
+  const examIds:string[]=[];
+  for(let index=0;index<examNames.length;index++){
+    const service=await db.query<{id:string}>(
+      `INSERT INTO services(name,category,price_cop,is_test)
+       VALUES($1,'clinico',$2,true) RETURNING id`,
+      [examNames[index],['12500.25','8000.50','9000.25'][index]]
+    );
+    examIds.push(service.rows[0]!.id);
+    const metadata=await app.inject({method:'PUT',
+      url:`/api/v2/content/exams/${service.rows[0]!.id}`,
+      headers:{authorization:`Bearer ${adminToken}`},
+      payload:{code:`TEST${index}`,homeEligible:true,
+        synonyms:index===0?['Cuadro hemático']:[]}});
+    assert.equal(metadata.statusCode,200,metadata.body);
+  }
+  const packageRow=await db.query<{id:string}>(
+    `INSERT INTO services(name,category,price_cop,is_test)
+     VALUES('Paquete ficticio','clinico',20000.00,true) RETURNING id`
+  );
+  const packageId=packageRow.rows[0]!.id;
+  const packageMetadata=await app.inject({method:'PUT',
+    url:`/api/v2/content/packages/${packageId}`,
+    headers:{authorization:`Bearer ${adminToken}`},payload:{examIds}});
+  assert.equal(packageMetadata.statusCode,200,packageMetadata.body);
+  const search=await app.inject({method:'GET',
+    url:'/api/integration/v2/catalog/search?q=hemogrrama',headers});
+  assert.equal(search.statusCode,200,search.body);
+  assert.equal(search.json().items[0].id,examIds[0]);
+  const quoted=await post('/quotes',{phone,modality:'sede'});
+  assert.equal(quoted.statusCode,200,quoted.body);
+  const quoteId=quoted.json().quoteId;
+  for(const examId of examIds){
+    const added=await post(`/quotes/${quoteId}/items`,{phone,serviceId:examId,action:'add'});
+    assert.equal(added.statusCode,200,added.body);
+  }
+  const summary=await app.inject({method:'GET',
+    url:`/api/integration/v2/quotes/${quoteId}?phone=${encodeURIComponent(phone)}`,headers});
+  assert.equal(summary.statusCode,200,summary.body);
+  assert.equal(summary.json().individualTotalCents,2950100);
+  assert.equal(summary.json().packages[0].priceCents,2000000);
+  assert.equal(summary.json().packages[0].savingsCents,950100);
+  assert.equal(summary.json().totalCents,2950100,
+    'package alternative must not be applied without confirmation');
+  const removed=await post(`/quotes/${quoteId}/items`,{
+    phone,serviceId:examIds[2],action:'remove'
+  });
+  assert.equal(removed.statusCode,200,removed.body);
+  assert.equal(removed.json().items.length,2);
+  await db.query("UPDATE v2_quotes SET expires_at=now()-interval '1 second' WHERE id=$1",[quoteId]);
+  const expiredQuote=await post(`/quotes/${quoteId}/items`,{
+    phone,serviceId:examIds[2],action:'add'
+  });
+  assert.equal(expiredQuote.statusCode,409);
+  const homeQuote=await post('/quotes',{phone,modality:'domicilio'});
+  assert.equal(homeQuote.statusCode,200,homeQuote.body);
+  assert.equal(homeQuote.json().totalCents,null,'home fee must not be invented');
   process.stdout.write('V2 foundation integration tests passed.\n');
 } finally {
   await app.close();

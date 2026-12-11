@@ -1,0 +1,242 @@
+import type { FastifyPluginAsync } from 'fastify';
+import { db } from '../db.js';
+import { ApiError, phone, requireStaff, requireWorkflow, text, uuid } from '../security.js';
+
+const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  .toLocaleLowerCase('es-CO').replace(/[^a-z0-9]+/g,' ').trim();
+function distance(a:string,b:string):number {
+  let previous=Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=1;i<=a.length;i++){
+    const next=[i];
+    for(let j=1;j<=b.length;j++) next[j]=Math.min(
+      next[j-1]!+1,previous[j]!+1,previous[j-1]!+(a[i-1]===b[j-1]?0:1)
+    );
+    previous=next;
+  }
+  return previous[b.length]!;
+}
+export function catalogScore(query:string,candidate:string):number {
+  const q=normalize(query),c=normalize(candidate);
+  if(!q||!c) return 0;
+  if(q===c) return 1;
+  if(c.includes(q)) return .86;
+  const words=c.split(' ');
+  const best=Math.max(...words.map(word=>1-distance(q,word)/Math.max(q.length,word.length)));
+  return best>=.7 ? Math.round(best*80)/100 : 0;
+}
+const cents=(value:unknown):number=>{
+  const result=Number(value);
+  if(!Number.isSafeInteger(result)||result<0) throw new ApiError(500,'Importe fuera de rango');
+  return result;
+};
+
+type Exam={id:string;name:string;code:string;price_cents:string;home_eligible:boolean;
+  delivery_hours:number|null;preparation:string;preparation_approved:boolean;synonyms:string[]};
+
+async function quoteSummary(id:string){
+  const quote=await db.query<{id:string;modality:string;expires_at:Date;status:string;version:number}>(
+    'SELECT id,modality,expires_at,status,version FROM v2_quotes WHERE id=$1',[id]
+  );
+  if(!quote.rowCount) throw new ApiError(404,'Cotización no encontrada');
+  const items=await db.query<{service_id:string;name:string;quantity:number;unit_price_cents:string;
+    preparation:string;preparation_approved:boolean;home_eligible:boolean}>(
+    `SELECT i.service_id,s.name,i.quantity,i.unit_price_cents,s.preparation,
+       e.preparation_approved,e.home_eligible
+     FROM v2_quote_items i JOIN services s ON s.id=i.service_id
+     JOIN v2_exams e ON e.service_id=i.service_id WHERE i.quote_id=$1 ORDER BY s.name`,[id]
+  );
+  const individualTotal=items.rows.reduce((sum,item)=>sum+cents(item.unit_price_cents)*item.quantity,0);
+  const packages=await db.query<{id:string;name:string;price_cents:string;components:string[]}>(
+    `SELECT p.service_id AS id,s.name,(s.price_cop*100)::bigint::text AS price_cents,
+       array_agg(pc.exam_id::text) AS components
+     FROM v2_packages p JOIN services s ON s.id=p.service_id
+     JOIN v2_package_components pc ON pc.package_id=p.service_id
+     WHERE s.active=true GROUP BY p.service_id,s.name,s.price_cop`,[]
+  );
+  const selected=new Set(items.rows.map(item=>item.service_id));
+  const alternatives=packages.rows.filter(pkg=>selected.size>0 &&
+    [...selected].every(serviceId=>pkg.components.includes(serviceId)))
+    .map(pkg=>({id:pkg.id,name:pkg.name,priceCents:cents(pkg.price_cents),
+      savingsCents:Math.max(0,individualTotal-cents(pkg.price_cents)),
+      includesAdditionalExams:pkg.components.some(component=>!selected.has(component))}))
+    .sort((a,b)=>a.priceCents-b.priceCents);
+  const modality=quote.rows[0]!.modality;
+  return {quoteId:id,items:items.rows.map(item=>({serviceId:item.service_id,name:item.name,
+      quantity:item.quantity,unitPriceCents:cents(item.unit_price_cents),
+      preparation:item.preparation_approved?item.preparation:null,
+      homeEligible:item.home_eligible})),
+    packages:alternatives,individualTotalCents:individualTotal,discountTotalCents:0,
+    homeServiceFeeCents:modality==='domicilio'?null:0,
+    totalCents:modality==='domicilio'?null:individualTotal,currency:'COP',
+    expiresAt:quote.rows[0]!.expires_at,status:quote.rows[0]!.status,
+    version:quote.rows[0]!.version,
+    nextAction:modality==='domicilio'?'validate_coverage':'confirm_or_book'};
+}
+
+export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
+  app.put('/v2/content/exams/:id',async request=>{
+    const actor=await requireStaff(request,['administracion']);
+    const serviceId=uuid((request.params as {id:string}).id);
+    const body=request.body as {code?:unknown;homeEligible?:unknown;deliveryHours?:unknown;
+      medicalOrderRequired?:unknown;preparationApproved?:unknown;synonyms?:unknown};
+    const code=text(body?.code,40).toUpperCase();
+    if(!/^[A-Z0-9_-]+$/.test(code)) throw new ApiError(400,'Código inválido');
+    const delivery=body.deliveryHours===null||body.deliveryHours===undefined?null:body.deliveryHours;
+    if(delivery!==null&&(!Number.isInteger(delivery)||Number(delivery)<1||Number(delivery)>8760))
+      throw new ApiError(400,'Tiempo de entrega inválido');
+    if(!Array.isArray(body.synonyms)||body.synonyms.length>20)
+      throw new ApiError(400,'Sinónimos inválidos');
+    const synonyms=[...new Set(body.synonyms.map(value=>text(value,100)))];
+    const client=await db.connect();
+    try{
+      await client.query('BEGIN');
+      const service=await client.query('SELECT id FROM services WHERE id=$1 FOR UPDATE',[serviceId]);
+      if(!service.rowCount) throw new ApiError(404,'Servicio no encontrado');
+      await client.query(
+        `INSERT INTO v2_exams(service_id,code,home_eligible,delivery_hours,
+           medical_order_required,preparation_approved)
+         VALUES($1,$2,$3,$4,$5,$6)
+         ON CONFLICT(service_id) DO UPDATE SET code=EXCLUDED.code,
+           home_eligible=EXCLUDED.home_eligible,delivery_hours=EXCLUDED.delivery_hours,
+           medical_order_required=EXCLUDED.medical_order_required,
+           preparation_approved=EXCLUDED.preparation_approved,updated_at=now()`,
+        [serviceId,code,body.homeEligible===true,delivery,
+          body.medicalOrderRequired===true,body.preparationApproved===true]
+      );
+      await client.query('DELETE FROM v2_exam_synonyms WHERE exam_id=$1',[serviceId]);
+      for(const synonym of synonyms) await client.query(
+        'INSERT INTO v2_exam_synonyms(exam_id,synonym) VALUES($1,$2)',[serviceId,synonym]
+      );
+      await client.query(
+        `INSERT INTO audit_log(actor_id,action,entity_type,entity_id)
+         VALUES($1,'v2.exam.upsert','service',$2)`,[actor.id,serviceId]
+      );
+      await client.query('COMMIT');
+      return {ok:true};
+    }catch(error){await client.query('ROLLBACK');throw error;}
+    finally{client.release();}
+  });
+
+  app.put('/v2/content/packages/:id',async request=>{
+    const actor=await requireStaff(request,['administracion']);
+    const serviceId=uuid((request.params as {id:string}).id);
+    const body=request.body as {examIds?:unknown};
+    if(!Array.isArray(body?.examIds)||body.examIds.length<1||body.examIds.length>50)
+      throw new ApiError(400,'Componentes inválidos');
+    const examIds=[...new Set(body.examIds.map(uuid))];
+    const client=await db.connect();
+    try{
+      await client.query('BEGIN');
+      const service=await client.query('SELECT id FROM services WHERE id=$1 FOR UPDATE',[serviceId]);
+      if(!service.rowCount) throw new ApiError(404,'Paquete no encontrado');
+      const exams=await client.query<{service_id:string}>(
+        'SELECT service_id FROM v2_exams WHERE service_id=ANY($1::uuid[])',[examIds]
+      );
+      if(exams.rowCount!==examIds.length) throw new ApiError(400,'Examen no registrado');
+      await client.query(
+        'INSERT INTO v2_packages(service_id) VALUES($1) ON CONFLICT(service_id) DO UPDATE SET updated_at=now()',
+        [serviceId]
+      );
+      await client.query('DELETE FROM v2_package_components WHERE package_id=$1',[serviceId]);
+      for(const examId of examIds) await client.query(
+        'INSERT INTO v2_package_components(package_id,exam_id) VALUES($1,$2)',[serviceId,examId]
+      );
+      await client.query(
+        `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,detail)
+         VALUES($1,'v2.package.upsert','service',$2,$3)`,
+        [actor.id,serviceId,JSON.stringify({componentCount:examIds.length})]
+      );
+      await client.query('COMMIT');
+      return {ok:true,componentCount:examIds.length};
+    }catch(error){await client.query('ROLLBACK');throw error;}
+    finally{client.release();}
+  });
+
+  app.get('/integration/v2/catalog/search',async request=>{
+    requireWorkflow(request);
+    const q=text((request.query as {q?:unknown}).q,120);
+    const exams=await db.query<Exam>(
+      `SELECT s.id,s.name,e.code,(s.price_cop*100)::bigint::text AS price_cents,
+         e.home_eligible,e.delivery_hours,s.preparation,e.preparation_approved,
+         COALESCE(array_agg(y.synonym) FILTER(WHERE y.synonym IS NOT NULL),'{}') AS synonyms
+       FROM v2_exams e JOIN services s ON s.id=e.service_id
+       LEFT JOIN v2_exam_synonyms y ON y.exam_id=e.service_id
+       WHERE s.active=true GROUP BY s.id,e.service_id ORDER BY s.name LIMIT 500`
+    );
+    const matches=exams.rows.map(exam=>({exam,score:Math.max(
+      catalogScore(q,exam.name),catalogScore(q,exam.code),
+      ...exam.synonyms.map(synonym=>catalogScore(q,synonym)))}))
+      .filter(result=>result.score>=.55).sort((a,b)=>b.score-a.score).slice(0,10);
+    return {items:matches.map(({exam,score})=>({id:exam.id,name:exam.name,code:exam.code,
+      priceCents:cents(exam.price_cents),currency:'COP',homeEligible:exam.home_eligible,
+      deliveryHours:exam.delivery_hours,preparation:exam.preparation_approved?exam.preparation:null,
+      score})),ambiguous:matches.length>1&&matches[0]!.score-matches[1]!.score<.1};
+  });
+
+  app.post('/integration/v2/quotes',async request=>{
+    requireWorkflow(request);
+    const body=request.body as {phone?:unknown;conversationId?:unknown;modality?:unknown};
+    const mobile=phone(body?.phone);
+    const modality=body.modality??'sede';
+    if(!['sede','domicilio'].includes(String(modality))) throw new ApiError(400,'Modalidad inválida');
+    const conversationId=body.conversationId?uuid(body.conversationId):null;
+    const created=await db.query<{id:string}>(
+      `INSERT INTO v2_quotes(contact_id,conversation_id,modality)
+       SELECT c.id,$2,$3 FROM contacts c WHERE c.phone_e164=$1
+         AND ($2::uuid IS NULL OR EXISTS(SELECT 1 FROM conversations v
+           WHERE v.id=$2 AND v.contact_id=c.id)) RETURNING id`,
+      [mobile,conversationId,modality]
+    );
+    if(!created.rowCount) throw new ApiError(404,'Contacto o conversación no encontrada');
+    return quoteSummary(created.rows[0]!.id);
+  });
+
+  app.get('/integration/v2/quotes/:id',async request=>{
+    requireWorkflow(request);
+    const id=uuid((request.params as {id:string}).id);
+    const mobile=phone((request.query as {phone?:unknown}).phone);
+    const found=await db.query(
+      `SELECT 1 FROM v2_quotes q JOIN contacts c ON c.id=q.contact_id
+       WHERE q.id=$1 AND c.phone_e164=$2`,[id,mobile]
+    );
+    if(!found.rowCount) throw new ApiError(404,'Cotización no encontrada');
+    return quoteSummary(id);
+  });
+
+  app.post('/integration/v2/quotes/:id/items',async request=>{
+    requireWorkflow(request);
+    const id=uuid((request.params as {id:string}).id);
+    const body=request.body as {phone?:unknown;serviceId?:unknown;action?:unknown};
+    const mobile=phone(body?.phone),serviceId=uuid(body?.serviceId);
+    if(!['add','remove'].includes(String(body?.action))) throw new ApiError(400,'Acción inválida');
+    const client=await db.connect();
+    try{
+      await client.query('BEGIN');
+      const quote=await client.query(
+        `SELECT q.id FROM v2_quotes q JOIN contacts c ON c.id=q.contact_id
+         WHERE q.id=$1 AND c.phone_e164=$2 AND q.status='draft' AND q.expires_at>now()
+         FOR UPDATE OF q`,[id,mobile]
+      );
+      if(!quote.rowCount) throw new ApiError(409,'Cotización vencida o no encontrada');
+      if(body.action==='add'){
+        const exam=await client.query<{price_cents:string}>(
+          `SELECT (s.price_cop*100)::bigint::text AS price_cents FROM services s
+           JOIN v2_exams e ON e.service_id=s.id WHERE s.id=$1 AND s.active=true`,[serviceId]
+        );
+        if(!exam.rowCount) throw new ApiError(404,'Examen activo no encontrado');
+        await client.query(
+          `INSERT INTO v2_quote_items(quote_id,service_id,unit_price_cents)
+           VALUES($1,$2,$3) ON CONFLICT(quote_id,service_id) DO NOTHING`,
+          [id,serviceId,cents(exam.rows[0]!.price_cents)]
+        );
+      } else {
+        await client.query('DELETE FROM v2_quote_items WHERE quote_id=$1 AND service_id=$2',
+          [id,serviceId]);
+      }
+      await client.query('UPDATE v2_quotes SET version=version+1,updated_at=now() WHERE id=$1',[id]);
+      await client.query('COMMIT');
+      return quoteSummary(id);
+    }catch(error){await client.query('ROLLBACK');throw error;}
+    finally{client.release();}
+  });
+};

@@ -8,6 +8,8 @@ const schema = await readFile(schemaPath, 'utf8');
 await db.query(schema);
 const v2Path = fileURLToPath(new URL('../../../db/003_v2_foundation.sql', import.meta.url));
 await db.query(await readFile(v2Path, 'utf8'));
+const commercialPath = fileURLToPath(new URL('../../../db/004_v2_commercial.sql', import.meta.url));
+await db.query(await readFile(commercialPath, 'utf8'));
 
 const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
 const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
