@@ -6,5 +6,6 @@ dist/
 .npm-cache/
 .data/
 coverage/
+__pycache__/
 *.log
 
