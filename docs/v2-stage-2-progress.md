@@ -22,7 +22,7 @@
 | --- | --- |
 | Migraciones 001, 003, 004, 005, 006 y 007 en PostgreSQL 18 desechable | Correcto; la base se eliminó al terminar. |
 | `tests/v2-foundation.ts` | Correcto: contratos de etapa 1, catálogo, cotizaciones y conocimiento. |
-| `npm run test:v2:local` | Correcto: etapa 1 y etapa 2 sobre bases desechables. Incluye saludo, deduplicación, reprogramación, cancelación, cotizaciones, capacidad domiciliaria, visita compartida con reparto exacto e idempotencia, asignación logística, privacidad de la vista, modificación de exámenes desde integración y panel, resultados, recordatorios, conocimiento y pausa humana. |
+| `npm run test:v2:local` | Correcto: etapa 1 y etapa 2 sobre bases desechables. Incluye saludo, emergencia, clasificación maliciosa rechazada, deduplicación, reprogramación, cancelación rechazada y confirmada, oferta vencida, cotizaciones, ambos cambios de modalidad, cambio de dirección, capacidad domiciliaria, visita compartida con reparto exacto e idempotencia, asignación logística, privacidad de la vista, modificación de exámenes desde integración y panel, resultados, recordatorios, conocimiento, fallos simulados de Meta y Calendar, y pausa humana. |
 | `npm run n8n:v2:build` | Correcto: 14 JSON inactivos, referencias de nodos, expresiones, credenciales por nombre y pruebas de algunos nodos Code. |
 | `npm run typecheck`, `npm run build`, `npm run n8n:build` | Correcto; V1 no presenta regresiones en su suite existente. |
 

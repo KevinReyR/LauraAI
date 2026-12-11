@@ -20,30 +20,30 @@
 | 14 | Fuera de cobertura | Local | Rechazo de zona inactiva o inexistente. |
 | 15 | Examen no domiciliario | Local | Preparación de visita con examen no habilitado rechazada en PostgreSQL desechable. |
 | 16 | Sede a domicilio | Local | Cambio con versión, cobertura, cotización y total. |
-| 17 | Domicilio a sede | Parcial | Mismo contrato implementado; falta escenario automatizado. |
-| 18 | Cambio de dirección | Parcial | Contrato exige cotización y versión; falta prueba específica. |
+| 17 | Domicilio a sede | Local | Cita domiciliaria trasladada a sede con nueva regla y total confirmado. |
+| 18 | Cambio de dirección | Local | Dirección actualizada solo con nueva cotización, cobertura y versión. |
 | 19 | Reprogramación | Local | Saludo intermedio, nueva oferta, cita original vigente y canje. |
 | 20 | Cancelación confirmada | Local | Texto explícito y evento Calendar V2. |
-| 21 | Cancelación rechazada | Parcial | Cita persiste antes de confirmar; falta texto de rechazo. |
+| 21 | Cancelación rechazada | Local | Respuesta «No, déjala» conserva la cita; se exige una confirmación nueva. |
 | 22 | Dos usuarios por último cupo | Local | Solo un canje domiciliario se confirma. |
-| 23 | Oferta vencida | Parcial | El contrato rechaza vencimientos; falta prueba automatizada específica. |
+| 23 | Oferta vencida | Local | Canje de código expirado rechazado. |
 | 24 | Código reutilizado | Local | Reintento devuelve la cita previa sin crear otra. |
 | 25 | Mensaje duplicado | Local | `external_id` y respuesta outbox únicos. |
 | 26 | Varios mensajes en evento | Local | `tests/v2-foundation.ts`. |
 | 27 | Mensajes rápidos | Local | Reclamo ordenado por conversación. |
 | 28 | Falla de OpenAI | Parcial | Clasificador tiene salida de continuidad; falta ejecutar fallo real de nodo. |
 | 29 | Falla del RAG | Parcial | Sin evidencia aprobada se escala; falta fallo conectado de embeddings. |
-| 30 | Falla de WhatsApp | Parcial | Evento incierto no se reintenta automáticamente; falta simulación de Meta. |
-| 31 | Falla de Calendar | Parcial | Cola registra fallo/reintento; falta Google Calendar de prueba. |
+| 30 | Falla de WhatsApp | Parcial | Fallo simulado queda sin reintento automático; falta error real controlado de Meta. |
+| 31 | Falla de Calendar | Parcial | Fallo simulado marca la cita y programa reintento; falta Google Calendar de prueba. |
 | 32 | Falla en transferencia humana | Parcial | Transacción backend; falta fallo conectado de n8n. |
 | 33 | 100 recordatorios | Local | 100 eventos en lote sin duplicados. |
 | 34 | Recuperar evento abandonado | Local | Token vencido y nuevo reclamo en etapa 1. |
 | 35 | Evento desconocido | Local | No puede completarse como éxito; WF-11 lo marca fallido. |
 | 36 | Resultado no autorizado | Local | Función apagada, identidad y consentimiento verificados. |
-| 37 | Instrucción maliciosa a IA | Parcial | Salida con lista cerrada y operaciones backend; faltan ataques simulados completos. |
+| 37 | Instrucción maliciosa a IA | Parcial | Intención fuera de lista rechazada y mensaje procesable tras el rechazo; falta prueba conectada del modelo. |
 | 38 | Interrupción de agenda | Parcial | Estado persistente; faltan secuencias variadas. |
 | 39 | Retomar agenda | Parcial | Fecha posterior conserva servicio; faltan secuencias variadas. |
-| 40 | Posible emergencia | Parcial | Enrutamiento prioritario implementado; falta prueba automatizada. |
+| 40 | Posible emergencia | Local | Dolor torácico y dificultad respiratoria obtienen orientación urgente, sin agendar. |
 | 41 | Reindexación fallida | Local | Versión previa permanece activa tras rechazo de versión. |
 | 42 | Cambio de cita con eventos pendientes | Parcial | Versionado y operación obsoleta implementados; falta Calendar conectado. |
 
