@@ -1,0 +1,134 @@
+{
+  "name": "SAINSA | Outbox Event Dispatcher | V2",
+  "active": false,
+  "nodes": [
+    {
+      "id": "94f2dc63-6944-4d68-a64c-889f9e201111",
+      "name": "V2 Dispatcher Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -660,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "1cc9ec65-259a-4855-a6f7-f8ed6cef3a3b",
+      "name": "Claim Staff Handoff Batch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/v2/outbox/claim' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({limit:20,kind:\"staff.notification\"}) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "1cd67883-c0b6-4151-a9c8-62d2266ea465",
+      "name": "Each Claimed Staff Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst out=[];\nfor(const item of $input.all()) for(const event of item.json.items||[])\n  out.push({json:event});\nreturn out;"
+      }
+    },
+    {
+      "id": "cd203783-a6aa-40a3-ad24-449a5e4ba35b",
+      "name": "Acknowledge Staff Inbox",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        20,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/v2/outbox/' + $json.id + '/complete' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({claimToken:$json.claim_token,success:true}) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "V2 Dispatcher Schedule": {
+      "main": [
+        [
+          {
+            "node": "Claim Staff Handoff Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Staff Handoff Batch": {
+      "main": [
+        [
+          {
+            "node": "Each Claimed Staff Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Each Claimed Staff Event": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge Staff Inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": []
+}

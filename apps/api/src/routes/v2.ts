@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { db } from '../db.js';
-import { ApiError, phone, requireWorkflow, text, uuid } from '../security.js';
+import { ApiError, phone, requireStaff, requireWorkflow, sha256, text, uuid } from '../security.js';
 
 const supportedKinds = new Set([
   'whatsapp.text', 'whatsapp.assistant.reply', 'whatsapp.appointment.confirmation',
@@ -17,6 +17,105 @@ type ClaimedEvent = {
 };
 
 export const v2Routes: FastifyPluginAsync = async (app) => {
+  app.get('/operations/v2/monitoring', async (request) => {
+    await requireStaff(request,['administracion','recepcion']);
+    const [counts,incidents]=await Promise.all([
+      db.query<{pending:string;failed:string;oldest_pending_seconds:number|null}>(
+        `SELECT count(*) FILTER(WHERE status='pending')::text AS pending,
+           count(*) FILTER(WHERE status='failed')::text AS failed,
+           EXTRACT(EPOCH FROM now()-min(created_at) FILTER(WHERE status='pending'))::int
+             AS oldest_pending_seconds
+         FROM integration_outbox WHERE consumer_version=2`
+      ),
+      db.query(
+        `SELECT id,workflow_name,error_code,severity,created_at
+         FROM v2_technical_incidents ORDER BY created_at DESC LIMIT 25`
+      )
+    ]);
+    return {queue:counts.rows[0],incidents:incidents.rows};
+  });
+  app.post('/integration/v2/appointments/:id/cancel/prepare', async (request) => {
+    requireWorkflow(request);
+    const id=uuid((request.params as {id:string}).id);
+    const mobile=phone((request.body as {phone?:unknown})?.phone);
+    const requestId=randomUUID();
+    const code=String(randomInt(100000,1000000));
+    const inserted=await db.query(
+      `INSERT INTO v2_cancellation_requests
+         (id,appointment_id,contact_id,appointment_version,code_hash)
+       SELECT $1,a.id,a.contact_id,a.updated_at,$4
+       FROM appointments a JOIN contacts c ON c.id=a.contact_id
+       WHERE a.id=$2 AND c.phone_e164=$3 AND a.status='confirmed' AND a.starts_at>now()
+       RETURNING id`,
+      [requestId,id,mobile,sha256(`${requestId}:${code}`)]
+    );
+    if (!inserted.rowCount) throw new ApiError(404,'Cita activa no encontrada');
+    return {requestId,code,expiresInSeconds:600,
+      message:'Para cancelar esta cita, responde con el código de confirmación.'};
+  });
+
+  app.post('/integration/v2/appointments/:id/cancel/confirm', async (request) => {
+    requireWorkflow(request);
+    const id=uuid((request.params as {id:string}).id);
+    const body=request.body as {phone?:unknown;requestId?:unknown;code?:unknown};
+    const mobile=phone(body?.phone);
+    const requestId=uuid(body?.requestId);
+    const code=typeof body.code==='string' && /^\d{6}$/.test(body.code) ? body.code : '';
+    if (!code) throw new ApiError(400,'Código de confirmación inválido');
+    const client=await db.connect();
+    let committed=false;
+    try {
+      await client.query('BEGIN');
+      const pending=await client.query<{code_hash:string;attempts:number}>(
+        `SELECT r.code_hash,r.attempts FROM v2_cancellation_requests r
+         JOIN contacts c ON c.id=r.contact_id
+         WHERE r.id=$1 AND r.appointment_id=$2 AND c.phone_e164=$3
+           AND r.consumed_at IS NULL AND r.expires_at>now() FOR UPDATE OF r`,
+        [requestId,id,mobile]
+      );
+      if (!pending.rowCount || pending.rows[0]!.attempts>=5) {
+        throw new ApiError(409,'Confirmación vencida o no disponible');
+      }
+      const expected=Buffer.from(pending.rows[0]!.code_hash,'hex');
+      const actual=Buffer.from(sha256(`${requestId}:${code}`),'hex');
+      if (!timingSafeEqual(expected,actual)) {
+        await client.query(
+          'UPDATE v2_cancellation_requests SET attempts=attempts+1 WHERE id=$1',[requestId]
+        );
+        await client.query('COMMIT');
+        committed=true;
+        throw new ApiError(400,'Código de confirmación incorrecto');
+      }
+      const changed=await client.query(
+        `UPDATE appointments SET status='cancelled',sync_state='pending',updated_at=now()
+         WHERE id=$1 AND status='confirmed'
+           AND updated_at=(SELECT appointment_version FROM v2_cancellation_requests WHERE id=$2)
+           AND starts_at>now()
+         RETURNING id`,[id,requestId]
+      );
+      if (!changed.rowCount) throw new ApiError(409,'La cita cambió; solicita una nueva confirmación');
+      await client.query(
+        'UPDATE v2_cancellation_requests SET consumed_at=now() WHERE id=$1',[requestId]
+      );
+      await client.query(
+        `INSERT INTO integration_outbox(kind,dedupe_key,payload,consumer_version,priority)
+         VALUES('calendar.delete',$1,$2,2,30)`,
+        [`v2-calendar-delete:${requestId}`,JSON.stringify({appointmentId:id})]
+      );
+      await client.query(
+        `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,detail)
+         VALUES(NULL,'appointment.cancel.v2','appointment',$1,$2)`,
+        [id,JSON.stringify({requestId})]
+      );
+      await client.query('COMMIT');
+      committed=true;
+      return {success:true,appointmentId:id,status:'cancelled'};
+    } catch(error) {
+      if (!committed) await client.query('ROLLBACK');
+      throw error;
+    } finally {client.release();}
+  });
+
   app.post('/integration/v2/conversations/:id/handoff', async (request) => {
     requireWorkflow(request);
     const id=uuid((request.params as {id:string}).id);
@@ -45,8 +144,8 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
              updated_at=now() WHERE conversation_id=$1`,[id]
         );
         await client.query(
-          `INSERT INTO integration_outbox(kind,dedupe_key,payload,priority)
-           VALUES('staff.notification',$1,$2,20) ON CONFLICT(dedupe_key) DO NOTHING`,
+          `INSERT INTO integration_outbox(kind,dedupe_key,payload,priority,consumer_version)
+           VALUES('staff.notification',$1,$2,20,2) ON CONFLICT(dedupe_key) DO NOTHING`,
           [`v2-handoff:${requestId}`,JSON.stringify({conversationId:id,reason,correlationId})]
         );
         await client.query(
@@ -79,10 +178,40 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
     // Never accept raw exception messages, payloads, patient data or secrets.
     const inserted=await db.query<{id:string}>(
       `INSERT INTO v2_technical_incidents(correlation_id,workflow_name,error_code,severity)
-       VALUES($1,$2,$3,$4) RETURNING id`,
+       VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`,
       [correlationId,workflowName,errorCode,severity]
     );
-    return {success:true,id:inserted.rows[0]!.id};
+    const existing=inserted.rows[0] ?? (await db.query<{id:string}>(
+      `SELECT id FROM v2_technical_incidents
+       WHERE correlation_id=$1 AND workflow_name=$2 AND error_code=$3`,
+      [correlationId,workflowName,errorCode]
+    )).rows[0];
+    return {success:true,id:existing!.id,duplicate:!inserted.rowCount};
+  });
+
+  app.get('/integration/v2/metrics', async (request) => {
+    requireWorkflow(request);
+    const [messages, outbox, incidents] = await Promise.all([
+      db.query<{received:string;processed:string;failed:string}>(
+        `SELECT count(*)::text AS received,
+           count(*) FILTER(WHERE processing_status='processed')::text AS processed,
+           count(*) FILTER(WHERE processing_status='failed')::text AS failed
+         FROM messages WHERE direction='inbound' AND created_at>=now()-interval '24 hours'`
+      ),
+      db.query<{pending:string;failed:string;oldest_pending_seconds:number|null}>(
+        `SELECT count(*) FILTER(WHERE status='pending')::text AS pending,
+           count(*) FILTER(WHERE status='failed')::text AS failed,
+           EXTRACT(EPOCH FROM now()-min(created_at) FILTER(WHERE status='pending'))::int
+             AS oldest_pending_seconds
+         FROM integration_outbox WHERE consumer_version=2`
+      ),
+      db.query<{critical:string}>(
+        `SELECT count(*)::text AS critical FROM v2_technical_incidents
+         WHERE severity='critical' AND created_at>=now()-interval '24 hours'`
+      )
+    ]);
+    return {window:'24h',messages:messages.rows[0],outbox:outbox.rows[0],
+      incidents:incidents.rows[0]};
   });
 
   app.post('/integration/v2/inbound', async (request) => {
@@ -125,8 +254,8 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
         );
         const current = conversation.rows[0]!;
         const inserted = await client.query<{id:string;processing_status:string}>(
-          `INSERT INTO messages(conversation_id,external_id,direction,kind,body,metadata,processing_status)
-           VALUES($1,$2,'inbound','text',$3,$4,$5)
+          `INSERT INTO messages(conversation_id,external_id,direction,kind,body,metadata,processing_status,consumer_version)
+           VALUES($1,$2,'inbound','text',$3,$4,$5,2)
            ON CONFLICT(external_id) DO NOTHING RETURNING id,processing_status`,
           [current.id,externalId,content || interactiveId,
             JSON.stringify({messageType,interactiveId,supported:allowed}),
@@ -162,13 +291,14 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
     const claimed = await db.query(
       `WITH next AS (
          SELECT m.id FROM messages m JOIN conversations v ON v.id=m.conversation_id
-         WHERE m.direction='inbound' AND v.mode='bot'
+         WHERE m.direction='inbound' AND m.consumer_version=2 AND v.mode='bot'
            AND (m.processing_status IN ('unprocessed','failed')
              OR (m.processing_status='processing' AND m.processing_locked_until<now()))
            AND m.processing_attempts<5
            AND NOT EXISTS (
              SELECT 1 FROM messages older WHERE older.conversation_id=m.conversation_id
-               AND older.direction='inbound' AND (older.created_at,older.id)<(m.created_at,m.id)
+               AND older.direction='inbound' AND older.consumer_version=2
+               AND (older.created_at,older.id)<(m.created_at,m.id)
                AND older.processing_status IN ('unprocessed','failed','processing'))
          ORDER BY m.created_at,m.id FOR UPDATE OF m SKIP LOCKED LIMIT $1
        )
@@ -206,16 +336,18 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
   // These routes are dormant until a separately validated V2 dispatcher calls them.
   app.post('/integration/v2/outbox/claim', async (request) => {
     requireWorkflow(request);
-    const body = (request.body ?? {}) as {limit?: unknown};
+    const body = (request.body ?? {}) as {limit?: unknown;kind?: unknown};
     const limit = body.limit === undefined ? 20 : body.limit;
     if (!Number.isInteger(limit) || Number(limit) < 1 || Number(limit) > 100) {
       throw new ApiError(400, 'El límite debe estar entre 1 y 100');
     }
+    const kind = body.kind === undefined ? null : text(body.kind,80);
+    if (kind && !supportedKinds.has(kind)) throw new ApiError(400,'Tipo de evento inválido');
     const token = randomUUID();
     const result = await db.query<ClaimedEvent>(
       `WITH claimable AS (
          SELECT id FROM integration_outbox
-         WHERE attempts < 5
+         WHERE consumer_version=2 AND attempts < 5 AND ($3::text IS NULL OR kind=$3)
            AND ((status='pending' AND available_at<=now())
              OR (status='failed' AND kind NOT LIKE 'whatsapp.%' AND available_at<=now())
              OR (status='processing' AND kind NOT LIKE 'whatsapp.%' AND locked_until<now()))
@@ -230,7 +362,7 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
          claim_token=$2, locked_until=now()+interval '5 minutes', updated_at=now()
        FROM claimable WHERE o.id=claimable.id
        RETURNING o.id,o.kind,o.payload,o.attempts,o.claim_token,o.locked_until`,
-      [limit, token]
+      [limit, token, kind]
     );
     return { items: result.rows.map(row => ({
       ...row, supported: supportedKinds.has(row.kind)
@@ -252,14 +384,14 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
     const client = await db.connect();
     try {
       await client.query('BEGIN');
-      const found = await client.query<{kind: string; attempts: number}>(
-        `SELECT kind,attempts FROM integration_outbox
+      const found = await client.query<{kind: string; attempts: number; payload:Record<string,unknown>}>(
+        `SELECT kind,attempts,payload FROM integration_outbox
          WHERE id=$1 AND status='processing' AND claim_token=$2
            AND locked_until>now() FOR UPDATE`,
         [id, claimToken]
       );
       if (!found.rowCount) throw new ApiError(409, 'Reclamo vencido o perteneciente a otro consumidor');
-      const { kind, attempts } = found.rows[0]!;
+      const { kind, attempts, payload } = found.rows[0]!;
       if (body.success && !supportedKinds.has(kind)) {
         throw new ApiError(400, 'Tipo de evento desconocido; registrar un fallo controlado');
       }
@@ -270,6 +402,13 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
       }
       if (body.success && kind === 'calendar.upsert' && !externalId) {
         throw new ApiError(400, 'Calendar debe devolver un identificador de evento');
+      }
+      if (body.success && kind === 'staff.notification') {
+        const conversationId=uuid(payload.conversationId);
+        const target=await client.query(
+          "SELECT id FROM conversations WHERE id=$1 AND mode='human'",[conversationId]
+        );
+        if (!target.rowCount) throw new ApiError(409,'La transferencia ya no está activa');
       }
       const retryable = !body.success && body.retryable === true &&
         supportedKinds.has(kind) && !kind.startsWith('whatsapp.') && attempts < 5;

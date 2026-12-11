@@ -9,7 +9,7 @@
 | **1. Fundamentos seguros** | Diagnóstico; WF-01 gateway, WF-08 handoff, WF-11 outbox y WF-14 observabilidad; estado conversacional y contratos comunes; corrección de confirmaciones críticas; pruebas de migración, deduplicación, orden, concurrencia, recuperación y privacidad. | Workflows V2 importables pero inactivos, backend probado con datos ficticios y sin competir con V1. |
 | **2. Recepción inteligente completa** | WF-02 a WF-07 y WF-09, WF-10, WF-12, WF-13; catálogo de exámenes, paquetes y cotizaciones; cobertura y logística; citas y Calendar; resultados con controles V2; RAG; portal, 42 escenarios y manuales. | Pruebas simuladas y E2E de las integraciones, controles de privacidad aprobados, plan de despliegue y reversión. La activación requiere una validación separada. |
 
-La etapa 1 está **en curso**. La división conserva el orden de la especificación: primero confiabilidad y seguridad, después inteligencia comercial, citas, resultados y validación integral. No equivale a declarar completa ninguna etapa.
+La implementación local de la etapa 1 está terminada dentro del alcance delimitado abajo. **No está validada en el n8n del VPS ni activada.** La división conserva el orden de la especificación: primero confiabilidad y seguridad, después inteligencia comercial, citas, resultados y validación integral.
 
 ## Fase 0: inventario y compatibilidad
 
@@ -26,7 +26,9 @@ La etapa 1 está **en curso**. La división conserva el orden de la especificaci
 - `/api/integration/v2/outbox/:id/complete` exige el token vigente y un identificador externo cuando Meta acepta un mensaje o Calendar crea/actualiza un evento. Un tipo desconocido no puede marcarse exitoso. Los fallos de WhatsApp no se reintentan automáticamente por el riesgo de duplicado; los demás fallos marcados como transitorios usan espera progresiva y un máximo de cinco intentos.
 - `/api/integration/v2/inbound` procesa cada evento individualmente, ignora estados de entrega, deduplica por ID de Meta, conserva el tipo de mensaje y la respuesta interactiva, y serializa la persistencia por contacto. `/api/integration/v2/messages/claim` entrega un solo mensaje pendiente por conversación en cada tanda; `/messages/:id/complete` exige el token vigente y permite recuperar fallos. Las conversaciones en modo humano no entran en esta cola.
 - `/api/integration/v2/conversations/:id/handoff` actualiza el modo humano, audita y encola aviso al personal en una transacción. `/api/integration/v2/incidents` registra solo campos técnicos permitidos, sin texto bruto del error. Los contratos están en [v2-stage-1-contracts.md](v2-stage-1-contracts.md).
-- Estas rutas están registradas en la API de esta rama, pero ningún workflow las consume todavía. El contrato V1 sigue disponible y sin cambios en el código de esta rama.
+- Los mensajes y eventos V2 llevan `consumer_version=2`; el valor por defecto 1 mantiene aislados los registros V1. Las rutas de reclamo V1 y V2 filtran su propia versión. WF-01, WF-08, WF-11 y WF-14 se generan en `workflows/v2/`, inactivos y sin secretos. WF-11 consume solo `staff.notification`; los demás handlers pertenecen a la etapa 2. WF-14 registra errores minimizados, evalúa la cola cada 15 minutos y registra una incidencia de degradación deduplicada por hora cuando hay fallos o antigüedad superior a 15 minutos. Los JSON V1 no se modificaron.
+- La cancelación V2 usa preparación y confirmación explícita con código de 10 minutos, máximo cinco intentos y comparación de la versión de la cita dentro de PostgreSQL. Cancelación, auditoría y evento Calendar V2 se confirman en una transacción. No se cambió la ruta V1 publicada.
+- La vista **Integraciones** del portal muestra recuentos e incidentes V2 a personal autorizado mediante `/api/operations/v2/monitoring`. El endpoint exige sesión de Administración o Recepción y solo devuelve códigos técnicos, sin cargas clínicas ni secretos.
 
 ## Verificación realizada
 
@@ -37,10 +39,15 @@ La etapa 1 está **en curso**. La división conserva el orden de la especificaci
 | `npm run n8n:build` | Tres JSON V1 inactivos generados; validación estructural y pruebas de comportamiento existentes correctas. |
 | Migraciones 001 y 003 en PostgreSQL 18 local | Correctas en una base desechable creada para la prueba y eliminada después. No se aplicaron al VPS. |
 | `npx tsx tests/v2-foundation.ts` | Correcta: tres eventos en una llamada, estado de entrega ignorado, duplicado, orden por conversación, token de reclamo, transferencia humana, lote outbox, acuse de Calendar, evento desconocido e incidente sin datos del paciente. |
+| `npm run n8n:v2:build` | Cuatro JSON V2 inactivos; validación de estructura, expresiones y comportamiento de normalización, lote e incidente sin contenido sensible. |
+| Concurrencia y recuperación | Dos consumidores reclamaron 12 eventos distintos sin duplicados; un bloqueo vencido se recuperó con token nuevo y se rechazó el token antiguo. V1 y V2 solo reclamaron sus propias versiones. |
+| Cancelación explícita V2 | Código erróneo conserva la cita; código correcto cancela una vez y encola `calendar.delete` V2; reutilización rechazada. Un fallo inicial por pérdida de precisión de timestamp fue corregido comparando versiones en SQL. |
+| Monitoreo del portal | Endpoint rechazó acceso anónimo con 401 y aceptó sesión ficticia de Recepción con 200. |
+| Importación y ejecución en n8n del VPS | **Pendiente:** no se importó ni activó ningún workflow V2 en el entorno conectado. |
 
 ## Orden de trabajo pendiente
 
-1. Completar **etapa 1**: JSON de WF-01 y subworkflows, WF-08 handoff transaccional, WF-11 dispatcher con conciliación y WF-14 incidentes y métricas; contratos comunes; pruebas de concurrencia, recuperación y fallo de integración. Corregir confirmación explícita de cancelaciones sin cambiar el comportamiento publicado hasta probar V2.
+1. **Cierre operativo de etapa 1:** revisar los cuatro JSON en un n8n aislado de prueba, confirmar credenciales, simular Meta y fallos de red, y verificar que la bandeja muestra el modo humano. No activar el gateway con el mismo número de V1. Los handlers de eventos comerciales, clínicos y Calendar permanecen para etapa 2.
 2. **Fase 2**: WF-02 a WF-04, estado versionado operativo, FAQ híbrida, catálogo de exámenes y paquetes, cotizaciones en centavos enteros y pruebas de cálculo.
 3. **Fase 3**: WF-05 a WF-07, WF-10 y WF-12, cobertura y logística domiciliaria, cambios de citas con versión, recordatorios por lotes y conciliación Calendar.
 4. **Fase 4**: WF-09 y WF-13, controles adicionales de acceso a resultados y versiones de índices RAG. Mantener la entrega automática V2 deshabilitada hasta aprobación institucional y pruebas de privacidad.

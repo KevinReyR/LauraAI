@@ -1,0 +1,87 @@
+{
+  "name": "SAINSA | Human Handoff | V2",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a7d12014-13e9-480d-a376-2d285582b54f",
+      "name": "V2 Handoff Input",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        -500,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "614aba77-46f4-45a5-a775-65fa84afcd52",
+      "name": "Validate Handoff Contract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -280,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nreturn $input.all().map(item=>{\n  const v=item.json;\n  if(!v.requestId||!v.conversationId||!v.reason) throw new Error('HANDOFF_CONTRACT_INVALID');\n  return {json:{requestId:v.requestId,conversationId:v.conversationId,\n    reason:v.reason,correlationId:v.correlationId||null}};\n});"
+      }
+    },
+    {
+      "id": "953f4d94-ffe8-4f20-a30c-6065931296ff",
+      "name": "Set Human Mode and Notify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -50,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/v2/conversations/' + $json.conversationId + '/handoff' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({requestId:$json.requestId,reason:$json.reason,correlationId:$json.correlationId}) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "V2 Handoff Input": {
+      "main": [
+        [
+          {
+            "node": "Validate Handoff Contract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Handoff Contract": {
+      "main": [
+        [
+          {
+            "node": "Set Human Mode and Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": []
+}

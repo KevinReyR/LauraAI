@@ -133,7 +133,7 @@ export const integrationRoutes: FastifyPluginAsync = async (app) => {
       await client.query('BEGIN');
       const event = await client.query(
         `SELECT id,kind,payload,attempts FROM integration_outbox
-         WHERE ((status='pending' AND updated_at<now())
+         WHERE consumer_version=1 AND ((status='pending' AND updated_at<now())
            OR (status='failed' AND kind NOT LIKE 'whatsapp.%' AND updated_at<now()-make_interval(secs=>LEAST(300,attempts*30)))
            OR (status='processing' AND kind NOT LIKE 'whatsapp.%' AND updated_at<now()-interval '5 minutes'))
            AND attempts<5

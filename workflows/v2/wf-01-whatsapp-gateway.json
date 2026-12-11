@@ -1,0 +1,124 @@
+{
+  "name": "SAINSA | WhatsApp Gateway | V2",
+  "active": false,
+  "nodes": [
+    {
+      "id": "d2b6c671-ee2c-4476-a371-41d96c869f08",
+      "name": "V2 WhatsApp Trigger",
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        -800,
+        0
+      ],
+      "parameters": {
+        "updates": [
+          "messages"
+        ],
+        "options": {
+          "messageStatusUpdates": []
+        }
+      },
+      "credentials": {
+        "whatsAppTriggerApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "WhatsApp OAuth account 2"
+        }
+      }
+    },
+    {
+      "id": "d0445d71-6d1f-4940-a014-58dbeac11776",
+      "name": "Normalize Individual Events",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst output=[];\nfor(const item of $input.all()) {\n  const value=item.json;\n  for(const message of value.messages||[]) {\n    const digits=String(message.from||'').replace(/\\D/g,'');\n    if(!message.id||!digits) continue;\n    const interactive=message.interactive||{};\n    const messageType=message.type==='interactive'\n      ? (interactive.type==='button_reply'?'button':interactive.type==='list_reply'?'list':'flow_response')\n      : message.type==='button'?'button':message.type||'unsupported';\n    const body=message.text?.body||message.button?.text||\n      interactive.button_reply?.title||interactive.list_reply?.title||'';\n    const interactiveId=interactive.button_reply?.id||interactive.list_reply?.id||'';\n    output.push({json:{events:[{eventType:'message',externalId:message.id,\n      phone:'+'+digits,messageType,body,interactiveId,\n      name:value.contacts?.find(c=>c.wa_id===message.from)?.profile?.name||'Contacto WhatsApp'}]}});\n  }\n}\nreturn output;"
+      }
+    },
+    {
+      "id": "d1d12c5b-c933-4a4b-a8ce-0cdca026659e",
+      "name": "Persist and Deduplicate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -320,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/v2/inbound' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "7aa991c0-f10c-49a4-a68f-85a580339d29",
+      "name": "Registered Events",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst out=[];\nfor(const item of $input.all()) for(const event of item.json.items||[])\n  out.push({json:event});\nreturn out;"
+      }
+    }
+  ],
+  "connections": {
+    "V2 WhatsApp Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Individual Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Individual Events": {
+      "main": [
+        [
+          {
+            "node": "Persist and Deduplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist and Deduplicate": {
+      "main": [
+        [
+          {
+            "node": "Registered Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": []
+}

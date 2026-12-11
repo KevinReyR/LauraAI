@@ -10,7 +10,8 @@
     "build": "npm run build -w @sainsa/api && npm run build -w @sainsa/web",
     "typecheck": "npm run typecheck -w @sainsa/api && npm run typecheck -w @sainsa/web",
     "migrate": "npm run migrate -w @sainsa/api",
-    "n8n:build": "node scripts/build-n8n-workflows.mjs && node scripts/build-n8n-reminders.mjs && node scripts/validate-n8n-workflows.mjs && node scripts/test-n8n-workflows.mjs && node --experimental-strip-types scripts/test-conversation-context.mjs"
+    "n8n:build": "node scripts/build-n8n-workflows.mjs && node scripts/build-n8n-reminders.mjs && node scripts/validate-n8n-workflows.mjs && node scripts/test-n8n-workflows.mjs && node --experimental-strip-types scripts/test-conversation-context.mjs",
+    "n8n:v2:build": "node scripts/build-n8n-v2-stage1.mjs && node scripts/validate-n8n-v2-stage1.mjs && node scripts/test-n8n-v2-stage1.mjs"
   },
   "engines": {"node": ">=22"}
 }
