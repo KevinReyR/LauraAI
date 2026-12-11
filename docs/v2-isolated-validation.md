@@ -6,7 +6,7 @@ Este entorno usa el mismo VPS, pero crea un proyecto Docker independiente: Postg
 
 Desde una copia de la rama `codex/sainsa-v2` en el VPS, ejecutar `bash scripts/start-v2-validation.sh`. El script genera `.env.v2-validation` con permisos `600`, aplica las migraciones V2 en la base nueva, carga datos ficticios y comprueba `/api/health` y `/healthz`. No imprime claves. El archivo de entorno y los volúmenes no se comparten con producción.
 
-Los 14 JSON de `workflows/v2/` están montados en n8n como `/validation-workflows`, pero siguen inactivos. Una importación en el n8n aislado debe conservar `active=false`, enlazar cada credencial por su ID propio y configurar los ID de subflujos. No copiar ni editar las credenciales de producción hasta acordar el mecanismo de transferencia y comprobar que el destino es este proyecto aislado. La entrada de Meta no se debe cambiar al nuevo webhook mientras el nuevo n8n solo escuche en loopback.
+Los 14 JSON de `workflows/v2/` están montados en n8n como `/validation-workflows`, pero siguen inactivos. Importar con `n8n import:workflow --separate --input /validation-workflows`. Luego ejecutar `bash scripts/bind-v2-validation-workflows.sh`: exporta los flujos aislados, exige exactamente 14 y todos inactivos, configura sus ID de subflujos y recrea solo el n8n de prueba. Aún falta enlazar cada credencial por su ID propio. No copiar ni editar las credenciales de producción hasta acordar el mecanismo de transferencia y comprobar que el destino es este proyecto aislado. La entrada de Meta no se debe cambiar al nuevo webhook mientras el nuevo n8n solo escuche en loopback.
 
 ## Pruebas por niveles
 
