@@ -3,7 +3,8 @@ import type { Api } from '../api';
 
 type Service = {id:string;name:string;category:string;price_cop:string;duration_minutes:number;preparation:string;active:boolean;is_test:boolean};
 type Location = {id:string;name:string;address:string;hours:Record<string,string>;active:boolean};
-type Document = {id:string;title:string;body:string;status:'draft'|'published';version:number;is_test:boolean};
+type Document = {id:string;title:string;body:string;status:'draft'|'published';version:number;
+  is_test:boolean;category:string;valid_until:string|null;clinical_approved:boolean};
 type Section = 'servicios'|'sedes'|'conocimiento';
 type CatalogMeta = {exams:Array<{service_id:string;code:string;home_eligible:boolean;synonyms:string[]}>;
   packages:Array<{service_id:string;exam_ids:string[]}>;
@@ -33,6 +34,9 @@ export default function Content({api}:{api:Api}) {
   const [address,setAddress] = useState('');
   const [hours,setHours] = useState<Record<string,string>>({});
   const [body,setBody] = useState('');
+  const [knowledgeCategory,setKnowledgeCategory] = useState('general');
+  const [validUntil,setValidUntil] = useState('');
+  const [clinicalApproved,setClinicalApproved] = useState(false);
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
 
@@ -60,10 +64,13 @@ export default function Content({api}:{api:Api}) {
       setName(item.name);setAddress(item.address);setHours(item.hours||{});
     } else {
       const item=documents.find(x=>x.id===id)!;setName(item.title);setBody(item.body);
+      setKnowledgeCategory(item.category);setValidUntil(item.valid_until?.slice(0,10)||'');
+      setClinicalApproved(item.clinical_approved);
     }
   }
   function switchSection(next:Section) {
     setSection(next);setSelected(null);setName('');setAddress('');setPrice('');setBody('');setPreparation('');setHours({});setError('');setNotice('');
+    setKnowledgeCategory('general');setValidUntil('');setClinicalApproved(false);
   }
 
   async function save(event:FormEvent) {
@@ -77,8 +84,10 @@ export default function Content({api}:{api:Api}) {
         if(selected) await api.patch(`/locations/${selected}`,{name,address,hours:clean});
         else await api.post('/locations',{name,address,hours:clean});
       } else {
-        if(selected) await api.patch(`/knowledge/${selected}`,{title:name,body});
-        else await api.post('/knowledge',{title:name,body});
+        if(selected) await api.patch(`/knowledge/${selected}`,{title:name,body,
+          category:knowledgeCategory,validUntil:validUntil||null,clinicalApproved});
+        else await api.post('/knowledge',{title:name,body,category:knowledgeCategory,
+          validUntil:validUntil||null});
       }
       await load();setNotice('Contenido guardado.');
       if(!selected){setName('');setPrice('');setAddress('');setBody('');setPreparation('');setHours({});}
@@ -89,6 +98,11 @@ export default function Content({api}:{api:Api}) {
     setError('');setNotice('');
     try {await api.post(`/knowledge/${id}/publish`,{});await load();setNotice('Documento publicado y enviado a reindexación RAG.');}
     catch(cause) {setError((cause as Error).message);}
+  }
+  async function retire(id:string) {
+    setError('');setNotice('');
+    try {await api.post(`/knowledge/${id}/retire`,{});await load();setNotice('Documento retirado de las respuestas.');}
+    catch(cause){setError((cause as Error).message);}
   }
 
   async function saveV2Metadata(event:FormEvent) {
@@ -122,7 +136,7 @@ export default function Content({api}:{api:Api}) {
         <div className="list-rows">
           {section==='servicios'&&services.map(item=><button key={item.id} className={`list-row ${selected===item.id?'selected':''}`} onClick={()=>choose('servicios',item.id)}><span><strong>{item.name}</strong><small>{item.category} · ${Number(item.price_cop).toLocaleString('es-CO')} COP</small></span><span className="tiny-status pending">Prueba</span></button>)}
           {section==='sedes'&&locations.map(item=><button key={item.id} className={`list-row ${selected===item.id?'selected':''}`} onClick={()=>choose('sedes',item.id)}><span><strong>{item.name}</strong><small>{item.address}</small></span></button>)}
-          {section==='conocimiento'&&documents.map(item=><div key={item.id} className={`list-row document-row ${selected===item.id?'selected':''}`}><button onClick={()=>choose('conocimiento',item.id)}><strong>{item.title}</strong><small>Versión {item.version} · {item.status==='published'?'Publicado':'Borrador'}</small></button><button className="text-button" onClick={()=>publish(item.id)} disabled={item.status==='published'}>Publicar</button></div>)}
+          {section==='conocimiento'&&documents.map(item=><div key={item.id} className={`list-row document-row ${selected===item.id?'selected':''}`}><button onClick={()=>choose('conocimiento',item.id)}><strong>{item.title}</strong><small>Versión {item.version} · {item.status==='published'?'Publicado':'Borrador'} · {item.category}</small></button><button className="text-button" onClick={()=>item.status==='published'?retire(item.id):publish(item.id)}>{item.status==='published'?'Retirar':'Publicar'}</button></div>)}
         </div>
       </section>
       <section className="panel padded">
@@ -131,7 +145,7 @@ export default function Content({api}:{api:Api}) {
           <label>{section==='conocimiento'?'Título':'Nombre'}<input value={name} onChange={e=>setName(e.target.value)} required /></label>
           {section==='servicios'&&<><div className="form-grid"><label>Categoría<select value={category} onChange={e=>setCategory(e.target.value)} disabled={Boolean(selected)}><option value="clinico">Clínico</option><option value="especializado">Especializado</option><option value="electrocardiograma">Electrocardiograma</option></select></label><label>Tarifa COP<input type="number" min="0" value={price} onChange={e=>setPrice(e.target.value)} required /></label></div><label>Duración, minutos<input type="number" min="5" value={duration} onChange={e=>setDuration(e.target.value)} disabled={Boolean(selected)} /></label><label>Preparación<textarea value={preparation} onChange={e=>setPreparation(e.target.value)} rows={4} /></label></>}
           {section==='sedes'&&<><label>Dirección<input value={address} onChange={e=>setAddress(e.target.value)} required /></label><div className="form-grid">{days.map(day=><label key={day}>{day[0]!.toUpperCase()+day.slice(1)}<input value={hours[day]||''} onChange={e=>setHours({...hours,[day]:e.target.value})} placeholder="08:00-17:00 o Cerrado" /></label>)}</div></>}
-          {section==='conocimiento'&&<label>Texto de conocimiento<textarea value={body} onChange={e=>setBody(e.target.value)} rows={11} required /></label>}
+          {section==='conocimiento'&&<><div className="form-grid"><label>Categoría<select value={knowledgeCategory} onChange={e=>setKnowledgeCategory(e.target.value)}><option value="general">General</option><option value="faq">Pregunta frecuente</option><option value="location">Sede</option><option value="policy">Política</option><option value="preparation">Preparación clínica</option></select></label><label>Vigente hasta<input type="date" value={validUntil} onChange={e=>setValidUntil(e.target.value)} /></label></div><label>Texto de conocimiento<textarea value={body} onChange={e=>setBody(e.target.value)} rows={11} required /></label>{selected&&knowledgeCategory==='preparation'&&<label className="checkline"><input type="checkbox" checked={clinicalApproved} onChange={e=>setClinicalApproved(e.target.checked)} /> Confirmo que la preparación fue aprobada por SAINSA IPS.</label>}</>}
           <button className="primary">Guardar {section==='conocimiento'?'borrador':'cambios'}</button>
         </form>
         {section==='servicios'&&selected&&<form className="stack gap-md" onSubmit={saveV2Metadata}>

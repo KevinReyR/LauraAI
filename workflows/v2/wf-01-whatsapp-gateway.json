@@ -16,7 +16,12 @@
           "messages"
         ],
         "options": {
-          "messageStatusUpdates": []
+          "messageStatusUpdates": [
+            "sent",
+            "delivered",
+            "read",
+            "failed"
+          ]
         }
       },
       "credentials": {
@@ -36,7 +41,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "\nconst output=[];\nfor(const item of $input.all()) {\n  const value=item.json;\n  for(const message of value.messages||[]) {\n    const digits=String(message.from||'').replace(/\\D/g,'');\n    if(!message.id||!digits) continue;\n    const interactive=message.interactive||{};\n    const messageType=message.type==='interactive'\n      ? (interactive.type==='button_reply'?'button':interactive.type==='list_reply'?'list':'flow_response')\n      : message.type==='button'?'button':message.type||'unsupported';\n    const body=message.text?.body||message.button?.text||\n      interactive.button_reply?.title||interactive.list_reply?.title||'';\n    const interactiveId=interactive.button_reply?.id||interactive.list_reply?.id||'';\n    output.push({json:{events:[{eventType:'message',externalId:message.id,\n      phone:'+'+digits,messageType,body,interactiveId,\n      name:value.contacts?.find(c=>c.wa_id===message.from)?.profile?.name||'Contacto WhatsApp'}]}});\n  }\n}\nreturn output;"
+        "jsCode": "\nconst output=[];\nfor(const item of $input.all()) {\n  const value=item.json;\n  for(const status of value.statuses||[]) {\n    if(!status.id||!status.status) continue;\n    output.push({json:{events:[{eventType:'status',externalId:status.id,\n      status:status.status}]}});\n  }\n  for(const message of value.messages||[]) {\n    const digits=String(message.from||'').replace(/\\D/g,'');\n    if(!message.id||!digits) continue;\n    const interactive=message.interactive||{};\n    const messageType=message.type==='interactive'\n      ? (interactive.type==='button_reply'?'button':interactive.type==='list_reply'?'list':'flow_response')\n      : message.type==='button'?'button':message.type||'unsupported';\n    const body=message.text?.body||message.button?.text||\n      interactive.button_reply?.title||interactive.list_reply?.title||'';\n    const interactiveId=interactive.button_reply?.id||interactive.list_reply?.id||'';\n    output.push({json:{events:[{eventType:'message',externalId:message.id,\n      phone:'+'+digits,messageType,body,interactiveId,\n      name:value.contacts?.find(c=>c.wa_id===message.from)?.profile?.name||'Contacto WhatsApp'}]}});\n  }\n}\nreturn output;"
       }
     },
     {
@@ -76,7 +81,28 @@
         0
       ],
       "parameters": {
-        "jsCode": "\nconst out=[];\nfor(const item of $input.all()) for(const event of item.json.items||[])\n  out.push({json:event});\nreturn out;"
+        "jsCode": "\nconst out=[];\n  for(const item of $input.all()) for(const event of item.json.items||[])\n  out.push({json:event});\nreturn out;"
+      }
+    },
+    {
+      "id": "efed773a-9f43-457a-afa4-a67e11e97490",
+      "name": "Run V2 Orchestrator",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        160,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $env.SAINSA_V2_WF02_ID }}",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
       }
     }
   ],
@@ -108,6 +134,17 @@
         [
           {
             "node": "Registered Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registered Events": {
+      "main": [
+        [
+          {
+            "node": "Run V2 Orchestrator",
             "type": "main",
             "index": 0
           }

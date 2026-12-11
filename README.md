@@ -1,5 +1,7 @@
 # SAINSA: asistente y sistema de gestión
 
+**Trabajo V2 en la rama `codex/sainsa-v2`:** hay 14 workflows inactivos y backend en validación local. [Estado real de la etapa 2](docs/v2-stage-2-progress.md), [matriz de 42 escenarios](docs/v2-acceptance-matrix.md) y [manual de instalación y reversión](docs/v2-stage-2-operations.md). Esta rama no está desplegada ni activada; el estado de V1 que sigue abajo corresponde al piloto publicado.
+
 Piloto con WhatsApp Business Platform, n8n, PostgreSQL, Redis, panel React/Vite en Netlify y API Fastify en el VPS. El alcance aprobado está en el [plan de SAINSA](https://chatgpt.com/space/page_637b3daee8d4819186da350140b9c7b6).
 
 ## Estado

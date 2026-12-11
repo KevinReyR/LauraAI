@@ -1,0 +1,257 @@
+{
+  "name": "SAINSA | Appointment Management | V2",
+  "active": false,
+  "nodes": [
+    {
+      "id": "05a37f29-2fa1-4a5f-a651-88c535a53415",
+      "name": "Management Input",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        -800,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "3cfbd4d1-fb15-4045-a007-5f04edf65c1b",
+      "name": "Redeem Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        -240
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.kind===\"redeem\");"
+      }
+    },
+    {
+      "id": "75afd05c-3f00-4f97-a8e5-d856bdd3cb0c",
+      "name": "Cancellation Prepare Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.kind===\"cancel_prepare\");"
+      }
+    },
+    {
+      "id": "6a5f5703-def5-4303-a252-f63fce723be5",
+      "name": "Cancellation Confirm Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        240
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.kind===\"cancel_confirm\");"
+      }
+    },
+    {
+      "id": "0b13f9be-b749-4e8d-aa8a-090026f805eb",
+      "name": "Change Appointment Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        480
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.kind===\"change\");"
+      }
+    },
+    {
+      "id": "b6d3f125-39b5-4fbb-a7e2-bd30fd09ed8f",
+      "name": "Redeem Official Offer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -320,
+        -240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('offers/redeem') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({phone:$json.phone,conversationId:$json.conversationId,code:$json.code})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "6f66a433-9ebb-4a38-a99a-92af5458e4f1",
+      "name": "Prepare Cancellation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -320,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('appointments/' + $json.appointmentId + '/cancel/prepare') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({phone:$json.phone})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "78288ba0-3ced-41f0-a2d7-1373fc6553ea",
+      "name": "Confirm Cancellation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -320,
+        240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('appointments/' + $json.appointmentId + '/cancel/confirm') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({phone:$json.phone,requestId:$json.requestId,code:$json.code})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "08a5939f-225f-42cd-a51b-1782070df59c",
+      "name": "Change Confirmed Appointment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -320,
+        480
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('appointments/' + $json.appointmentId + '/change') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({phone:$json.phone,expectedVersion:$json.expectedVersion,ruleId:$json.ruleId,startsAt:$json.startsAt,address:$json.address,coverageZoneId:$json.coverageZoneId,quoteId:$json.quoteId,confirmedTotalCents:$json.confirmedTotalCents,confirmed:true})) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Redeem Only": {
+      "main": [
+        [
+          {
+            "node": "Redeem Official Offer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancellation Prepare Only": {
+      "main": [
+        [
+          {
+            "node": "Prepare Cancellation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancellation Confirm Only": {
+      "main": [
+        [
+          {
+            "node": "Confirm Cancellation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Change Appointment Only": {
+      "main": [
+        [
+          {
+            "node": "Change Confirmed Appointment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Management Input": {
+      "main": [
+        [
+          {
+            "node": "Redeem Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Cancellation Prepare Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Cancellation Confirm Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Change Appointment Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bogota",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": []
+}

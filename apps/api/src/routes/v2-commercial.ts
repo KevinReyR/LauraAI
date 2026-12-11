@@ -20,8 +20,10 @@ export function catalogScore(query:string,candidate:string):number {
   if(!q||!c) return 0;
   if(q===c) return 1;
   if(c.includes(q)) return .86;
-  const words=c.split(' ');
-  const best=Math.max(...words.map(word=>1-distance(q,word)/Math.max(q.length,word.length)));
+  if(c.length>=4&&q.includes(c)) return .95;
+  const words=c.split(' '),queries=q.split(' ');
+  const best=Math.max(...words.flatMap(word=>queries.map(part=>
+    1-distance(part,word)/Math.max(part.length,word.length))));
   return best>=.7 ? Math.round(best*80)/100 : 0;
 }
 const cents=(value:unknown):number=>{
@@ -81,6 +83,21 @@ async function quoteSummary(id:string){
 }
 
 export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
+  app.get('/integration/v2/catalog/packages',async request=>{
+    requireWorkflow(request);
+    const found=await db.query(`SELECT p.service_id AS id,s.name,s.category,
+      (s.price_cop*100)::bigint::text AS price_cents,s.is_test,
+      COALESCE(jsonb_agg(jsonb_build_object('serviceId',c.exam_id,
+        'name',component.name,'quantity',c.quantity))
+        FILTER(WHERE c.exam_id IS NOT NULL),'[]'::jsonb) AS components
+      FROM v2_packages p JOIN services s ON s.id=p.service_id
+      LEFT JOIN v2_package_components c ON c.package_id=p.service_id
+      LEFT JOIN services component ON component.id=c.exam_id
+      WHERE s.active=true GROUP BY p.service_id,s.name,s.category,s.price_cop,s.is_test
+      ORDER BY s.name`);
+    return {items:found.rows.map(row=>({...row,priceCents:Number(row.price_cents),
+      currency:'COP',priceApproved:row.is_test===false}))};
+  });
   app.get('/v2/content/catalog-metadata',async request=>{
     await requireStaff(request);
     const [exams,packages,zones]=await Promise.all([

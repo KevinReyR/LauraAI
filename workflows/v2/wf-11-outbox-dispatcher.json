@@ -3,12 +3,12 @@
   "active": false,
   "nodes": [
     {
-      "id": "94f2dc63-6944-4d68-a64c-889f9e201111",
+      "id": "a018d511-e4bd-4f64-a3c2-355677b2eb8f",
       "name": "V2 Dispatcher Schedule",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
-        -660,
+        -900,
         0
       ],
       "parameters": {
@@ -23,17 +23,17 @@
       }
     },
     {
-      "id": "1cc9ec65-259a-4855-a6f7-f8ed6cef3a3b",
-      "name": "Claim Staff Handoff Batch",
+      "id": "43d9f344-d1c8-4ce4-a1ca-421de0616247",
+      "name": "Claim V2 Batch",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        -440,
+        -680,
         0
       ],
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/v2/outbox/claim' }}",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('outbox/claim') }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -45,13 +45,145 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({limit:20,kind:\"staff.notification\"}) }}",
+        "jsonBody": "={{ JSON.stringify(({limit:20})) }}",
         "options": {}
       }
     },
     {
-      "id": "1cd67883-c0b6-4151-a9c8-62d2266ea465",
-      "name": "Each Claimed Staff Event",
+      "id": "0ad8247d-8e6e-43b7-ac9e-e4b72d75786f",
+      "name": "Each V2 Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -460,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().flatMap((item,index)=>(item.json.items||[])\n    .map(event=>({json:event,pairedItem:{item:index}})));"
+      }
+    },
+    {
+      "id": "f59c0982-0e3c-4bbb-aeae-e91ab7a2e509",
+      "name": "Authorize V2 Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('outbox/' + $json.id + '/authorize') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$json.claim_token})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "80fee7c5-f044-457c-a25a-a134c0f94249",
+      "name": "Authorized V2 Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -20,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().flatMap((item,index)=>\n    item.json.authorized?[{json:$('Each V2 Event').item.json,pairedItem:{item:index}}]:[]);"
+      }
+    },
+    {
+      "id": "c4dff443-29d0-400b-a5a7-8126c637d50d",
+      "name": "Obsolete V2 Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -20,
+        100
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().flatMap((item,index)=>\n    item.json.authorized?[]:[{json:$('Each V2 Event').item.json,pairedItem:{item:index}}]);"
+      }
+    },
+    {
+      "id": "4418e879-6c01-474e-a0d2-200b0d9f1625",
+      "name": "Complete Obsolete Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        200,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('outbox/' + $json.id + '/complete') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$json.claim_token,success:true,obsolete:true})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "e20727a6-fbd3-4b9e-aecb-718ba6886282",
+      "name": "Text Event Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        -480
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>[\n    'whatsapp.text','whatsapp.assistant.reply','whatsapp.appointment.confirmation',\n    'whatsapp.appointment.rescheduled',\n    'whatsapp.appointment.cancelled'].includes(item.json.kind));"
+      }
+    },
+    {
+      "id": "e1592d0d-a01b-4dd3-acf6-9c3b498f8540",
+      "name": "Reminder Event Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        -360
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.kind==='whatsapp.appointment.reminder');"
+      }
+    },
+    {
+      "id": "7d52cb62-0c9b-4ee6-a327-061a387338fc",
+      "name": "Notice Event Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        -240
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.kind==='whatsapp.result.notice');"
+      }
+    },
+    {
+      "id": "a9b4177e-7c64-4d73-afb8-7f0e937e36d5",
+      "name": "Document Event Only",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -59,12 +191,137 @@
         0
       ],
       "parameters": {
-        "jsCode": "\nconst out=[];\nfor(const item of $input.all()) for(const event of item.json.items||[])\n  out.push({json:event});\nreturn out;"
+        "jsCode": "return $input.all().filter(item=>item.json.kind==='whatsapp.document');"
       }
     },
     {
-      "id": "cd203783-a6aa-40a3-ad24-449a5e4ba35b",
-      "name": "Acknowledge Staff Inbox",
+      "id": "fa8788d1-9b30-4cb8-ad1b-be5a3e2950c7",
+      "name": "Calendar Event Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        240
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.kind.startsWith('calendar.'));"
+      }
+    },
+    {
+      "id": "0acbfb2f-f0d0-404d-a623-0862699136e0",
+      "name": "Index Event Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        480
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.kind==='knowledge.reindex');"
+      }
+    },
+    {
+      "id": "e262c154-e06b-4eb1-ad11-3948b8f326df",
+      "name": "Staff Event Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        720
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>['staff.notification','conversation.handoff'].includes(item.json.kind));"
+      }
+    },
+    {
+      "id": "903b38e8-2be6-4388-aac3-42b15ad3dfe6",
+      "name": "Unknown Event Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        920
+      ],
+      "parameters": {
+        "jsCode": "const known=new Set(['whatsapp.text','whatsapp.assistant.reply',\n    'whatsapp.appointment.confirmation','whatsapp.appointment.reminder',\n    'whatsapp.appointment.rescheduled','whatsapp.appointment.cancelled',\n    'whatsapp.result.notice','whatsapp.document','calendar.upsert','calendar.delete',\n    'knowledge.reindex','staff.notification','conversation.handoff']);\n    return $input.all().filter(item=>!known.has(item.json.kind));"
+      }
+    },
+    {
+      "id": "cbaa92df-c696-4bf3-a4a2-62493e3d8253",
+      "name": "Send V2 Text",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        20,
+        -480
+      ],
+      "parameters": {
+        "resource": "message",
+        "phoneNumberId": "={{ $env.SAINSA_WA_PHONE_ID }}",
+        "operation": "send",
+        "messageType": "text",
+        "recipientPhoneNumber": "={{ $json.payload.to }}",
+        "textBody": "={{ $json.payload.text || 'Tu cita con SAINSA IPS ha sido actualizada. Consulta este chat para más información.' }}"
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "S9LY8NpylUyaqcPm",
+          "name": "WhatsApp account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "6ef61c7b-265f-4f87-a93a-17ce9a3dc69a",
+      "name": "Send Approved Reminder Template",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        20,
+        -360
+      ],
+      "parameters": {
+        "resource": "message",
+        "phoneNumberId": "={{ $env.SAINSA_WA_PHONE_ID }}",
+        "operation": "sendTemplate",
+        "recipientPhoneNumber": "={{ $json.payload.to }}",
+        "template": "={{ $env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE }}"
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "S9LY8NpylUyaqcPm",
+          "name": "WhatsApp account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "12c1acfb-2633-4f11-a813-ce75085ddb66",
+      "name": "Send V2 Result Notice",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        20,
+        -240
+      ],
+      "parameters": {
+        "resource": "message",
+        "phoneNumberId": "={{ $env.SAINSA_WA_PHONE_ID }}",
+        "operation": "sendTemplate",
+        "recipientPhoneNumber": "={{ $json.payload.to }}",
+        "template": "={{ $env.SAINSA_RESULT_TEMPLATE }}"
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "S9LY8NpylUyaqcPm",
+          "name": "WhatsApp account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "7612b8af-27c3-4ef6-ac6c-4a9519a08f2c",
+      "name": "Download V2 PDF",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -72,8 +329,121 @@
         0
       ],
       "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('files/' + $json.payload.fileId + '?eventId=' + $json.id + '&claimToken=' + $json.claim_token) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "1f2fffa6-078c-4d65-af0e-38ada5e3dba2",
+      "name": "Send V2 Protected PDF",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "phoneNumberId": "={{ $env.SAINSA_WA_PHONE_ID }}",
+        "operation": "send",
+        "messageType": "document",
+        "mediaPath": "useMedian8n",
+        "mediaPropertyName": "data",
+        "recipientPhoneNumber": "={{ $('Document Event Only').item.json.payload.to }}"
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "S9LY8NpylUyaqcPm",
+          "name": "WhatsApp account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "e969c823-4956-439c-a432-a57fa3dff327",
+      "name": "Run Calendar Sync",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        20,
+        240
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $env.SAINSA_V2_WF12_ID }}",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "a6609c90-3081-4e1c-ad28-ed86355f252c",
+      "name": "Run Knowledge Indexer",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        20,
+        480
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $env.SAINSA_V2_WF13_ID }}",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "8602d9c6-9bd4-4611-a684-a663b978b93f",
+      "name": "Staff Inbox Recorded",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        20,
+        720
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map(item=>({json:{success:true}}));"
+      }
+    },
+    {
+      "id": "7e041fa3-177e-4374-a8ce-00e68db7bab1",
+      "name": "Complete Text Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        -480
+      ],
+      "parameters": {
         "method": "POST",
-        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/v2/outbox/' + $json.id + '/complete' }}",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + (\"outbox/\" + $('Text Event Only').item.json.id + '/complete') }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -85,7 +455,196 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({claimToken:$json.claim_token,success:true}) }}",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$('Text Event Only').item.json.claim_token,success:$json.success!==false&&!$json.error,\n    obsolete:$json.obsolete===true,externalId:$json.messages?.[0]?.id,\n    errorCode:$json.error||$json.success===false?'EXTERNAL_ERROR':undefined,\n    retryable:($json.error||$json.success===false)&&!$('Text Event Only').item.json.kind.startsWith('whatsapp.')})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "affab153-678b-47c4-a27d-fc4a35ee9ab4",
+      "name": "Complete Reminder Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        -360
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + (\"outbox/\" + $('Reminder Event Only').item.json.id + '/complete') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$('Reminder Event Only').item.json.claim_token,success:$json.success!==false&&!$json.error,\n    obsolete:$json.obsolete===true,externalId:$json.messages?.[0]?.id,\n    errorCode:$json.error||$json.success===false?'EXTERNAL_ERROR':undefined,\n    retryable:($json.error||$json.success===false)&&!$('Reminder Event Only').item.json.kind.startsWith('whatsapp.')})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "288985fd-b416-4e02-afea-fd7312cc70fc",
+      "name": "Complete Notice Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        -240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + (\"outbox/\" + $('Notice Event Only').item.json.id + '/complete') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$('Notice Event Only').item.json.claim_token,success:$json.success!==false&&!$json.error,\n    obsolete:$json.obsolete===true,externalId:$json.messages?.[0]?.id,\n    errorCode:$json.error||$json.success===false?'EXTERNAL_ERROR':undefined,\n    retryable:($json.error||$json.success===false)&&!$('Notice Event Only').item.json.kind.startsWith('whatsapp.')})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "674e35ba-a9d7-4c5d-a236-ef9c16526d79",
+      "name": "Complete Document Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + (\"outbox/\" + $('Document Event Only').item.json.id + '/complete') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$('Document Event Only').item.json.claim_token,success:$json.success!==false&&!$json.error,\n    obsolete:$json.obsolete===true,externalId:$json.messages?.[0]?.id,\n    errorCode:$json.error||$json.success===false?'EXTERNAL_ERROR':undefined,\n    retryable:($json.error||$json.success===false)&&!$('Document Event Only').item.json.kind.startsWith('whatsapp.')})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "80d6c065-ecdf-4319-a82a-790e1cccddd3",
+      "name": "Complete Calendar Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + (\"outbox/\" + $('Calendar Event Only').item.json.id + '/complete') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$('Calendar Event Only').item.json.claim_token,success:$json.success!==false&&!$json.error,\n    obsolete:$json.obsolete===true,externalId:$json.externalId,\n    errorCode:$json.error||$json.success===false?'EXTERNAL_ERROR':undefined,\n    retryable:($json.error||$json.success===false)&&!$('Calendar Event Only').item.json.kind.startsWith('whatsapp.')})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "5f3c861a-4d19-4035-a44e-2e3ee8378ec6",
+      "name": "Complete Index Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        480
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + (\"outbox/\" + $('Index Event Only').item.json.id + '/complete') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$('Index Event Only').item.json.claim_token,success:$json.success!==false&&!$json.error,\n    obsolete:$json.obsolete===true,externalId:undefined,\n    errorCode:$json.error||$json.success===false?'EXTERNAL_ERROR':undefined,\n    retryable:($json.error||$json.success===false)&&!$('Index Event Only').item.json.kind.startsWith('whatsapp.')})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "656d5c4a-30f8-4662-ac44-ad3e4202a613",
+      "name": "Complete Staff Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        720
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + (\"outbox/\" + $('Staff Event Only').item.json.id + '/complete') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$('Staff Event Only').item.json.claim_token,success:$json.success!==false&&!$json.error,\n    obsolete:$json.obsolete===true,externalId:undefined,\n    errorCode:$json.error||$json.success===false?'EXTERNAL_ERROR':undefined,\n    retryable:($json.error||$json.success===false)&&!$('Staff Event Only').item.json.kind.startsWith('whatsapp.')})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "5071cd85-87da-4553-a2c4-f5b34d77a333",
+      "name": "Fail Unknown Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        20,
+        920
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('outbox/' + $json.id + '/complete') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$json.claim_token,success:false,errorCode:'UNKNOWN_EVENT',retryable:false})) }}",
         "options": {}
       }
     }
@@ -95,29 +654,278 @@
       "main": [
         [
           {
-            "node": "Claim Staff Handoff Batch",
+            "node": "Claim V2 Batch",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Claim Staff Handoff Batch": {
+    "Claim V2 Batch": {
       "main": [
         [
           {
-            "node": "Each Claimed Staff Event",
+            "node": "Each V2 Event",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Each Claimed Staff Event": {
+    "Each V2 Event": {
       "main": [
         [
           {
-            "node": "Acknowledge Staff Inbox",
+            "node": "Authorize V2 Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authorize V2 Event": {
+      "main": [
+        [
+          {
+            "node": "Authorized V2 Event",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Obsolete V2 Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obsolete V2 Event": {
+      "main": [
+        [
+          {
+            "node": "Complete Obsolete Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authorized V2 Event": {
+      "main": [
+        [
+          {
+            "node": "Text Event Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Reminder Event Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notice Event Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Document Event Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Calendar Event Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Index Event Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Staff Event Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Unknown Event Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text Event Only": {
+      "main": [
+        [
+          {
+            "node": "Send V2 Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send V2 Text": {
+      "main": [
+        [
+          {
+            "node": "Complete Text Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reminder Event Only": {
+      "main": [
+        [
+          {
+            "node": "Send Approved Reminder Template",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Approved Reminder Template": {
+      "main": [
+        [
+          {
+            "node": "Complete Reminder Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notice Event Only": {
+      "main": [
+        [
+          {
+            "node": "Send V2 Result Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send V2 Result Notice": {
+      "main": [
+        [
+          {
+            "node": "Complete Notice Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Event Only": {
+      "main": [
+        [
+          {
+            "node": "Download V2 PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download V2 PDF": {
+      "main": [
+        [
+          {
+            "node": "Send V2 Protected PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send V2 Protected PDF": {
+      "main": [
+        [
+          {
+            "node": "Complete Document Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calendar Event Only": {
+      "main": [
+        [
+          {
+            "node": "Run Calendar Sync",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Calendar Sync": {
+      "main": [
+        [
+          {
+            "node": "Complete Calendar Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Index Event Only": {
+      "main": [
+        [
+          {
+            "node": "Run Knowledge Indexer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Knowledge Indexer": {
+      "main": [
+        [
+          {
+            "node": "Complete Index Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Staff Event Only": {
+      "main": [
+        [
+          {
+            "node": "Staff Inbox Recorded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Staff Inbox Recorded": {
+      "main": [
+        [
+          {
+            "node": "Complete Staff Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unknown Event Only": {
+      "main": [
+        [
+          {
+            "node": "Fail Unknown Event",
             "type": "main",
             "index": 0
           }
@@ -126,7 +934,9 @@
     }
   },
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "timezone": "America/Bogota",
+    "saveDataSuccessExecution": "none"
   },
   "pinData": {},
   "staticData": null,

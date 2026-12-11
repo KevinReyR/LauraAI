@@ -1,4 +1,6 @@
-# SAINSA IPS V2: diagnóstico y registro de implementación
+# SAINSA IPS V2: diagnóstico inicial y etapa 1
+
+**Estado vigente de la etapa 2:** [v2-stage-2-progress.md](v2-stage-2-progress.md). Este documento conserva el diagnóstico y las verificaciones originales de la etapa 1; sus apartados «pendiente» no deben usarse como estado actual del proyecto.
 
 **Especificación:** `SAINSA_IPS_Prompt_Maestro_Codex_V2.md`, recibida el 10 de diciembre de 2026. Este archivo registra únicamente cambios y verificaciones observables en la rama `codex/sainsa-v2`. Nada de esta rama está desplegado ni activado en n8n.
 

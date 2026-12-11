@@ -38,7 +38,7 @@ try {
   assert.equal(ingest.statusCode,200,ingest.body);
   const items=ingest.json().items;
   assert.equal(items.length,3);
-  assert.equal(items[0].status,'ignored_delivery_status');
+  assert.equal(items[0].status,'delivery_status_recorded');
   assert.equal(items[1].duplicate,false);
   assert.equal(items[2].duplicate,false);
   assert.equal(items[1].conversationId,items[2].conversationId);

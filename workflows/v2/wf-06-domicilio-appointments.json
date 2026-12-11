@@ -1,0 +1,65 @@
+{
+  "name": "SAINSA | Home Appointments | V2",
+  "active": false,
+  "nodes": [
+    {
+      "id": "159e11a5-e333-4b36-a40c-0d82fb849a66",
+      "name": "Booking Input",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        -800,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "c0d27675-6325-41c0-af22-e21739211cf7",
+      "name": "Generate Official Offers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -520,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('offers') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({phone:$json.phone,conversationId:$json.conversationId,kind:'domicilio',\n        serviceId:$json.serviceId,appointmentId:$json.appointmentId,date:$json.date,\n        locationId:$json.locationId,address:$json.address,coverageZoneId:$json.coverageZoneId})) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Booking Input": {
+      "main": [
+        [
+          {
+            "node": "Generate Official Offers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bogota",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": []
+}

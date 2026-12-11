@@ -1,25 +1,38 @@
-# Etapa 2 V2: implementación y pendientes reales
+# SAINSA IPS V2: estado verificable de la etapa 2
 
-**Corte:** 11 de diciembre de 2026. Trabajo en la rama `codex/sainsa-v2`; ningún cambio de esta etapa está desplegado.
+**Corte:** 11 de diciembre de 2026. Rama `codex/sainsa-v2`. Los cambios de esta rama no se han desplegado ni activado. El PR sigue en borrador.
 
-## Implementado y verificado localmente
+## Implementado en la rama
 
-- `db/004_v2_commercial.sql` extiende `services` sin crear una segunda fuente de precios. `v2_exams` guarda código, elegibilidad domiciliaria y metadatos; `v2_packages` vincula los paquetes al servicio existente; `v2_package_components` declara sus exámenes; `v2_quotes` y `v2_quote_items` conservan cotizaciones y precios de cada elemento.
-- `GET /api/integration/v2/catalog/search` busca exámenes activos por nombre, código y sinónimos, con tolerancia básica a errores de escritura. Devuelve coincidencias ambiguas para aclaración; no inventa tarifas ni preparaciones sin aprobar.
-- `POST /api/integration/v2/quotes`, `GET /quotes/:id` y `POST /quotes/:id/items` crean, consultan y modifican cotizaciones vinculadas al contacto. El cálculo usa centavos enteros derivados del `numeric` de PostgreSQL. Una alternativa de paquete se muestra sin aplicarla automáticamente, con ahorro calculado y aviso si incluye exámenes adicionales. En domicilio, el total queda `null` hasta disponer de una tarifa de cobertura autorizada.
-- `GET/PATCH /api/integration/v2/conversations/:id/state` implementa lectura y actualización de memoria persistente con versión esperada. Rechaza escrituras obsoletas y conversaciones en modo humano. Solo permite campos definidos por el contrato.
-- `PUT /api/v2/content/exams/:id` y `/packages/:id` permiten a Administración vincular servicios existentes con códigos, sinónimos y componentes de paquete; exigen sesión y registran auditoría.
-- `v2_coverage_zones` y `POST /api/integration/v2/coverage/check` validan municipio, barrio, dirección y elegibilidad domiciliaria antes de sumar una tarifa configurada. Una zona no aprobada deja el total vacío. La vista Contenido permite editar exámenes, componentes de paquete y zonas de prueba mediante los contratos administrativos.
-- `db/005_v2_knowledge.sql` y `POST /api/integration/v2/knowledge/retrieve` hacen búsqueda textual sobre documentos publicados, vigentes y permitidos. Devuelven título, versión, fragmento y confianza; una preparación clínica sin aprobación o un documento vencido no se recupera. Si falta evidencia, la respuesta indica transferencia a Recepción. Falta añadir embeddings a esta recuperación para cumplir la búsqueda híbrida del WF-03.
-- Pruebas con datos ficticios verificaron búsqueda con error ortográfico, tres exámenes, suma exacta, paquete alternativo sin cobro doble, eliminación de un examen, cotización vencida, domicilio sin tarifa inventada, versión obsoleta y pausa humana.
+- Hay 14 JSON V2 inactivos en `workflows/v2/`. WF-01 invoca WF-02 y este clasifica solicitudes administrativas con la credencial `OpenAi account` cuando corresponde; WF-03 recupera conocimiento aprobado; WF-04 expone catálogo, paquetes y operaciones de cotización; WF-05/06 generan ofertas oficiales; WF-07 gestiona canje, cancelación y cambios confirmados; WF-09 prepara la solicitud de resultados; WF-10 encola recordatorios; WF-11 despacha eventos V2; WF-12 sincroniza Calendar; WF-13 indexa documentos; WF-08/14 conservan transferencia y observabilidad.
+- El backend procesa cada mensaje reclamado y confirma en una sola transacción estado, auditoría, respuesta y evento outbox. El saludo cálido y las respuestas carecen del prefijo «PILOTO SAINSA». Los cambios explícitos de intención prevalecen sobre una reprogramación anterior.
+- `db/004_v2_commercial.sql` y `db/006_v2_delivery.sql` amplían servicios, paquetes, cotizaciones, cobertura, ofertas, mapeos Calendar, recordatorios y versiones de índice. Los servicios conservan una sola tabla de precios. El motor calcula centavos enteros y muestra el paquete como alternativa sin agregar ni cobrar exámenes adicionales automáticamente.
+- Las ofertas de sede y domicilio usan capacidad oficial. El canje bloquea la regla de cupos y es idempotente; reprogramar conserva la cita previa hasta confirmar un nuevo cupo. Cancelar requiere confirmación explícita. Un cambio de modalidad o dirección exige versión vigente, zona válida, cotización y total aceptado.
+- Resultados V2 requieren identidad, celular, correo, formulario físico y consentimiento registrados por SAINSA, PDF marcado como protegido, aviso enviado y respuesta posterior del paciente. Se encolan todos los PDF del aviso. La función permanece deshabilitada por defecto y no envía PDF al modelo.
+- La descarga del PDF para WF-11 usa ahora `/api/integration/v2/files/:id` y exige el token vigente del evento reclamado además de la autorización V2. La ruta de archivos V1 queda limitada a avisos y eventos V1.
+- La publicación de contenido permite categoría, vigencia, aprobación clínica y retiro. Una preparación no aprobada no puede publicarse. WF-13 prepara una versión nueva completa antes de activarla; WF-03 combina coincidencia textual y similitud semántica cuando hay vectores. La versión anterior sobrevive a un fallo de indexación.
+- WF-11 reclama lotes V2, verifica autorización antes de enviar, distingue aceptación de WhatsApp de estados de entrega y evita reintentos automáticos de envíos inciertos. Los eventos V1 mantienen `consumer_version=1`.
+- El panel puede dirigir avisos de resultados a V2 solo mediante `VITE_SAINSA_V2_RESULTS_ENABLED=true`. La administración de documentos del panel incluye aprobación, vigencia y retiro.
+- Recepción puede preparar y confirmar en el panel visitas domiciliarias de 2 a 10 pacientes. Cada paciente conserva su cotización y exámenes; una sola tarifa de desplazamiento se reparte en centavos según el orden estable de identificadores de contacto. La visita consume un cupo logístico. Un cambio del grupo requiere cancelar la visita completa y crear nuevas cotizaciones; no se cambia un miembro por separado.
+- La agenda permite asignar un Auxiliar disponible y preparar cambios de exámenes de una cita individual con nuevo total confirmado. La vista logística de un Auxiliar asignado muestra franja, dirección, zona y número de pacientes, sin exámenes ni datos de contacto. Las acciones manuales sobre citas V2 conservan el consumidor V2.
 
-## Pendientes de la etapa 2
+## Pruebas ejecutadas con datos ficticios
 
-- **WF-02 a WF-07, WF-09, WF-10, WF-12 y WF-13:** aún no existen sus JSON V2 funcionales. El gateway WF-01 solo persiste y todavía no invoca un orquestador que responda al paciente.
-- **Contenido comercial:** la base del piloto mantiene paquetes en `services`, pero todavía no se han vinculado los registros reales al modelo `v2_packages` ni se han cargado tarifas autorizadas de exámenes individuales o cobertura. No presentar precios de prueba como precios reales.
-- **Citas:** cobertura, franjas domiciliarias, capacidad logística, cambio de modalidad y sincronización Calendar V2 requieren contratos y pruebas adicionales. El evento `calendar.delete` de una cancelación V2 permanece pendiente hasta que exista WF-12; no ejecutar esa operación con pacientes.
-- **Resultados:** la entrega V2 sigue deshabilitada conceptualmente hasta validar identidad, autorización y acceso clínico. No se ha cambiado la entrega V1 publicada.
-- **RAG:** falta indexación por versiones y recuperación híbrida validada. La recuperación textual ya excluye borradores, documentos vencidos y preparaciones no aprobadas; los embeddings todavía no se integran en este contrato.
-- **Validación:** faltan escenarios E2E con Meta, Calendar, OpenAI, concurrencia de cotizaciones, pruebas de seguridad, manuales de operación completos y un corte exclusivo de V1 a V2.
+| Comprobación | Resultado |
+| --- | --- |
+| Migraciones 001, 003, 004, 005, 006 y 007 en PostgreSQL 18 desechable | Correcto; la base se eliminó al terminar. |
+| `tests/v2-foundation.ts` | Correcto: contratos de etapa 1, catálogo, cotizaciones y conocimiento. |
+| `npm run test:v2:local` | Correcto: etapa 1 y etapa 2 sobre bases desechables. Incluye saludo, deduplicación, reprogramación, cancelación, cotizaciones, capacidad domiciliaria, visita compartida con reparto exacto e idempotencia, asignación logística, privacidad de la vista, modificación de exámenes desde integración y panel, resultados, recordatorios, conocimiento y pausa humana. |
+| `npm run n8n:v2:build` | Correcto: 14 JSON inactivos, referencias de nodos, expresiones, credenciales por nombre y pruebas de algunos nodos Code. |
+| `npm run typecheck`, `npm run build`, `npm run n8n:build` | Correcto; V1 no presenta regresiones en su suite existente. |
 
-**Estado:** avance parcial de la etapa 2. El PR debe permanecer en borrador; no fusionar ni desplegar por este avance.
+## Bloqueos reales para el cierre integral
+
+1. Los JSON de n8n solo pasaron validación estática y pruebas de nodos Code. **No se importaron ni ejecutaron en un n8n aislado**. Falta confirmar las referencias entre subworkflows, el emparejamiento de ítems de lotes, el envío de documentos y las operaciones de Google Calendar con las credenciales conectadas.
+2. No se ejecutó una prueba extremo a extremo con Meta, OpenAI y ambos calendarios de prueba. No se han conciliado mensajes con resultado incierto ni eventos Calendar reales; esos eventos no deben activarse para pacientes hasta validarlos.
+3. La matriz de 42 escenarios de la especificación no está totalmente aprobada. Las visitas compartidas, asignación logística y cambio de exámenes se probaron localmente; falta validar los flujos conversacionales y fallos externos conectados, entre otros escenarios parciales. Ver `v2-acceptance-matrix.md`.
+4. SAINSA aún debe aprobar tarifas individuales, zonas y desplazamiento, plantillas de WhatsApp, protocolos de preparación y plazos de retención. Las tarifas de prueba no se anuncian como reales. La entrega V2 de resultados y los recordatorios siguen apagados.
+
+**Estado de cierre:** desarrollo local avanzado, **etapa 2 no cerrada integralmente**. El siguiente corte requiere resolver los cuatro puntos anteriores y repetir la validación. Ningún workflow V2 debe activarse con el consumidor V1 del mismo número.
+
+**Acceso externo comprobado:** el intento SSH sin interacción a `root@72.61.6.7` respondió `Permission denied (publickey,password)`. La sesión de Chrome/Hostinger citada anteriormente no estaba disponible para esta ejecución. No se creó un n8n aislado ni se usaron credenciales reales; la validación conectada sigue bloqueada por acceso al entorno.

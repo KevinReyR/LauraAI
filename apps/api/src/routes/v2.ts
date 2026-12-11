@@ -17,6 +17,42 @@ type ClaimedEvent = {
 };
 
 export const v2Routes: FastifyPluginAsync = async (app) => {
+  app.post('/integration/v2/outbox/:id/authorize',async request=>{
+    requireWorkflow(request);
+    const id=uuid((request.params as {id:string}).id);
+    const token=uuid((request.body as {claimToken?:unknown})?.claimToken);
+    const found=await db.query<{kind:string;payload:Record<string,unknown>}>(
+      `SELECT kind,payload FROM integration_outbox WHERE id=$1 AND consumer_version=2
+        AND status='processing' AND claim_token=$2 AND locked_until>now()`,[id,token]);
+    if(!found.rowCount) throw new ApiError(409,'Evento no reclamado');
+    const {kind,payload}=found.rows[0]!;
+    if(!kind.startsWith('whatsapp.')) return {authorized:true};
+    const recipient=typeof payload.to==='string'?payload.to:'';
+    const conversation=await db.query<{mode:string}>(`SELECT v.mode FROM conversations v
+      JOIN contacts c ON c.id=v.contact_id WHERE c.phone_e164=$1`,[recipient]);
+    if(!conversation.rowCount) return {authorized:false,reason:'NO_RECIPIENT'};
+    if(conversation.rows[0]!.mode==='human'&&payload.handoff!==true)
+      return {authorized:false,reason:'HUMAN_PAUSE'};
+    if(kind==='whatsapp.result.notice'||kind==='whatsapp.document'){
+      if(process.env.SAINSA_V2_RESULTS_ENABLED!=='true'||!process.env.SAINSA_RESULT_TEMPLATE)
+        return {authorized:false,reason:'RESULTS_DISABLED'};
+      const status=kind==='whatsapp.document'?'requested':'pending';
+      const valid=await db.query(`SELECT 1 FROM result_notices n JOIN contacts c ON c.id=n.contact_id
+        WHERE n.id::text=$1 AND n.consumer_version=2 AND n.state=$2 AND c.phone_e164=$3
+          AND c.identity_verified_at IS NOT NULL AND c.email IS NOT NULL
+          AND c.consent_form_date IS NOT NULL AND c.consent_verified_at IS NOT NULL`,
+        [payload.noticeId,status,recipient]);
+      if(!valid.rowCount) return {authorized:false,reason:'RESULT_AUTHORIZATION_CHANGED'};
+    }
+    if(kind==='whatsapp.appointment.reminder'){
+      const valid=await db.query(`SELECT 1 FROM appointments a JOIN contacts c ON c.id=a.contact_id
+        WHERE a.id::text=$1 AND a.status='confirmed' AND a.starts_at::text=$2
+          AND c.phone_e164=$3 AND c.consent_verified_at IS NOT NULL`,
+        [payload.appointmentId,payload.startsAt,recipient]);
+      if(!valid.rowCount) return {authorized:false,reason:'REMINDER_OBSOLETE'};
+    }
+    return {authorized:true};
+  });
   app.get('/operations/v2/monitoring', async (request) => {
     await requireStaff(request,['administracion','recepcion']);
     const [counts,incidents]=await Promise.all([
@@ -45,7 +81,8 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
          (id,appointment_id,contact_id,appointment_version,code_hash)
        SELECT $1,a.id,a.contact_id,a.updated_at,$4
        FROM appointments a JOIN contacts c ON c.id=a.contact_id
-       WHERE a.id=$2 AND c.phone_e164=$3 AND a.status='confirmed' AND a.starts_at>now()
+       WHERE a.id=$2 AND c.phone_e164=$3 AND a.status='confirmed'
+         AND a.starts_at>now() AND a.v2_home_visit_id IS NULL
        RETURNING id`,
       [requestId,id,mobile,sha256(`${requestId}:${code}`)]
     );
@@ -87,8 +124,9 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
         throw new ApiError(400,'Código de confirmación incorrecto');
       }
       const changed=await client.query(
-        `UPDATE appointments SET status='cancelled',sync_state='pending',updated_at=now()
-         WHERE id=$1 AND status='confirmed'
+        `UPDATE appointments SET status='cancelled',sync_state='pending',
+           consumer_version=2,updated_at=now()
+         WHERE id=$1 AND status='confirmed' AND v2_home_visit_id IS NULL
            AND updated_at=(SELECT appointment_version FROM v2_cancellation_requests WHERE id=$2)
            AND starts_at>now()
          RETURNING id`,[id,requestId]
@@ -226,7 +264,12 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
       const event = raw as Record<string, unknown>;
       const externalId = text(event.externalId, 200);
       if (event.eventType === 'status') {
-        items.push({externalId, status:'ignored_delivery_status'});
+        const status=typeof event.status==='string'?event.status:'';
+        if (['sent','delivered','read','failed'].includes(status)) {
+          await db.query(`UPDATE messages SET delivery_status=$2 WHERE external_id=$1
+            AND direction='outbound' AND consumer_version=2`,[externalId,status]);
+        }
+        items.push({externalId, status:'delivery_status_recorded'});
         continue;
       }
       if (event.eventType !== 'message') throw new ApiError(400, 'Tipo de evento inválido');
@@ -356,13 +399,24 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
              WHERE a.id::text=integration_outbox.payload->>'appointmentId'
                AND a.status='confirmed'
                AND a.starts_at::text=integration_outbox.payload->>'startsAt'))
+           AND (kind NOT IN ('whatsapp.document','whatsapp.result.notice') OR
+             ($4::boolean AND EXISTS (SELECT 1 FROM result_notices n
+               JOIN contacts c ON c.id=n.contact_id
+               JOIN conversations v ON v.contact_id=c.id AND v.mode='bot'
+               WHERE n.id::text=integration_outbox.payload->>'noticeId'
+                 AND n.consumer_version=2 AND c.identity_verified_at IS NOT NULL
+                 AND c.email IS NOT NULL AND c.consent_form_date IS NOT NULL
+                 AND c.consent_verified_at IS NOT NULL
+                 AND (integration_outbox.kind='whatsapp.result.notice' AND n.state='pending'
+                   OR integration_outbox.kind='whatsapp.document' AND n.state='requested'))))
          ORDER BY priority, created_at FOR UPDATE SKIP LOCKED LIMIT $1
        )
        UPDATE integration_outbox o SET status='processing', attempts=o.attempts+1,
          claim_token=$2, locked_until=now()+interval '5 minutes', updated_at=now()
        FROM claimable WHERE o.id=claimable.id
        RETURNING o.id,o.kind,o.payload,o.attempts,o.claim_token,o.locked_until`,
-      [limit, token, kind]
+      [limit, token, kind, process.env.SAINSA_V2_RESULTS_ENABLED==='true'&&
+        Boolean(process.env.SAINSA_RESULT_TEMPLATE)]
     );
     return { items: result.rows.map(row => ({
       ...row, supported: supportedKinds.has(row.kind)
@@ -374,13 +428,15 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
     const id = uuid((request.params as {id: string}).id);
     const body = request.body as {
       claimToken?: unknown; success?: unknown; externalId?: unknown;
-      errorCode?: unknown; retryable?: unknown;
+      errorCode?: unknown; retryable?: unknown; obsolete?:unknown;
     };
     const claimToken = uuid(body?.claimToken);
     if (typeof body.success !== 'boolean') throw new ApiError(400, 'success debe ser booleano');
     if (body.retryable !== undefined && typeof body.retryable !== 'boolean') {
       throw new ApiError(400, 'retryable debe ser booleano');
     }
+    if (body.obsolete !== undefined && typeof body.obsolete !== 'boolean')
+      throw new ApiError(400,'obsolete debe ser booleano');
     const client = await db.connect();
     try {
       await client.query('BEGIN');
@@ -397,10 +453,10 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
       }
       const externalId = typeof body.externalId === 'string' && body.externalId.trim()
         ? body.externalId.trim().slice(0, 200) : null;
-      if (body.success && kind.startsWith('whatsapp.') && !externalId) {
+      if (body.success && kind.startsWith('whatsapp.') && !externalId && body.obsolete!==true) {
         throw new ApiError(400, 'Meta debe devolver un identificador de mensaje');
       }
-      if (body.success && kind === 'calendar.upsert' && !externalId) {
+      if (body.success && kind === 'calendar.upsert' && !externalId && body.obsolete!==true) {
         throw new ApiError(400, 'Calendar debe devolver un identificador de evento');
       }
       if (body.success && kind === 'staff.notification') {
@@ -427,6 +483,58 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
          WHERE id=$1 AND claim_token=$2`,
         [id, claimToken, status, externalId, errorCode, retryable, delay]
       );
+      if (kind.startsWith('calendar.') && payload.appointmentId && body.obsolete!==true) {
+        const appointmentId=uuid(payload.appointmentId);
+        if (body.success && kind==='calendar.delete') {
+          await client.query(`DELETE FROM v2_calendar_mappings WHERE appointment_id=$1`,[appointmentId]);
+          await client.query(`UPDATE appointments SET sync_state='synced',calendar_event_id=NULL
+            WHERE id=$1`,[appointmentId]);
+        } else if (body.success && kind==='calendar.upsert') {
+          const calendarId=typeof payload.calendarId==='string'?payload.calendarId:null;
+          const appointment=await client.query<{kind:string;updated_at:Date}>(
+            `SELECT kind,updated_at FROM appointments WHERE id=$1`,[appointmentId]);
+          if (appointment.rowCount) {
+            const configured=appointment.rows[0]!.kind==='domicilio'
+              ? process.env.SAINSA_CALENDAR_HOME_ID : process.env.SAINSA_CALENDAR_ONSITE_ID;
+            const target=calendarId??configured;
+            if (target) await client.query(`INSERT INTO v2_calendar_mappings
+              (appointment_id,calendar_id,event_id,appointment_version) VALUES($1,$2,$3,$4)
+              ON CONFLICT(appointment_id) DO UPDATE SET calendar_id=excluded.calendar_id,
+              event_id=excluded.event_id,appointment_version=excluded.appointment_version,
+              synced_at=now()`,[appointmentId,target,externalId,appointment.rows[0]!.updated_at]);
+            await client.query(`UPDATE appointments SET sync_state='synced',calendar_event_id=$2
+              WHERE id=$1`,[appointmentId,externalId]);
+          }
+        } else if (!body.success) await client.query(`UPDATE appointments SET sync_state='failed'
+          WHERE id=$1`,[appointmentId]);
+      }
+      if (body.success && kind.startsWith('whatsapp.') && body.obsolete!==true) {
+        const to=typeof payload.to==='string'?payload.to:null;
+        if (to) {
+          const conversation=await client.query<{id:string}>(`SELECT v.id FROM conversations v
+            JOIN contacts c ON c.id=v.contact_id WHERE c.phone_e164=$1`,[to]);
+          if (conversation.rowCount) await client.query(`INSERT INTO messages
+            (conversation_id,external_id,direction,body,kind,delivery_status,metadata,consumer_version)
+            VALUES($1,$2,'outbound',$3,$4,'sent',$5,2) ON CONFLICT(external_id) DO NOTHING`,
+            [conversation.rows[0]!.id,externalId,
+              kind==='whatsapp.document'?'PDF protegido enviado':
+              (typeof payload.text==='string'?payload.text:kind),
+              kind==='whatsapp.document'?'document':'text',JSON.stringify({outboxId:id})]);
+        }
+        if (kind==='whatsapp.result.notice'&&payload.noticeId) await client.query(
+          `UPDATE result_notices SET state='notified',notified_at=now() WHERE id=$1 AND state='pending'`,
+          [uuid(payload.noticeId)]);
+        if (kind==='whatsapp.document'&&payload.noticeId) {
+          const noticeId=uuid(payload.noticeId);
+          const remaining=await client.query<{count:string}>(`SELECT count(*)::text AS count
+            FROM integration_outbox WHERE consumer_version=2 AND kind='whatsapp.document'
+              AND payload->>'noticeId'=$1 AND status<>'done'`,[noticeId]);
+          if (Number(remaining.rows[0]!.count)===0) await client.query(
+            `UPDATE result_notices SET state='sent',sent_at=now() WHERE id=$1`,[noticeId]);
+        }
+      }
+      if (!body.success&&kind==='whatsapp.document'&&payload.noticeId) await client.query(
+        `UPDATE result_notices SET state='failed' WHERE id=$1`,[uuid(payload.noticeId)]);
       await client.query('COMMIT');
       return { success: body.success, status, retryable };
     } catch (error) {

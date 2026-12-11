@@ -37,12 +37,17 @@ async function save(filename,name,nodes,connections){
 
 await save('wf-01-whatsapp-gateway.json','SAINSA | WhatsApp Gateway | V2',[
   node('V2 WhatsApp Trigger','n8n-nodes-base.whatsAppTrigger',1,[-800,0],{
-    updates:['messages'],options:{messageStatusUpdates:[]}
+    updates:['messages'],options:{messageStatusUpdates:['sent','delivered','read','failed']}
   },{credentials:{whatsAppTriggerApi:{id:'SELECT_IN_N8N',name:'WhatsApp OAuth account 2'}}}),
   code('Normalize Individual Events',[-560,0],`
 const output=[];
 for(const item of $input.all()) {
   const value=item.json;
+  for(const status of value.statuses||[]) {
+    if(!status.id||!status.status) continue;
+    output.push({json:{events:[{eventType:'status',externalId:status.id,
+      status:status.status}]}});
+  }
   for(const message of value.messages||[]) {
     const digits=String(message.from||'').replace(/\\D/g,'');
     if(!message.id||!digits) continue;
@@ -62,7 +67,7 @@ return output;`),
   http('Persist and Deduplicate',[-320,0],'inbound','={{ JSON.stringify($json) }}'),
   code('Registered Events',[-80,0],`
 const out=[];
-for(const item of $input.all()) for(const event of item.json.items||[])
+  for(const item of $input.all()) for(const event of item.json.items||[])
   out.push({json:event});
 return out;`)
 ],link('V2 WhatsApp Trigger','Normalize Individual Events','Persist and Deduplicate','Registered Events'));

@@ -12,6 +12,10 @@ const commercialPath = fileURLToPath(new URL('../../../db/004_v2_commercial.sql'
 await db.query(await readFile(commercialPath, 'utf8'));
 const knowledgePath = fileURLToPath(new URL('../../../db/005_v2_knowledge.sql', import.meta.url));
 await db.query(await readFile(knowledgePath, 'utf8'));
+const deliveryPath = fileURLToPath(new URL('../../../db/006_v2_delivery.sql', import.meta.url));
+await db.query(await readFile(deliveryPath, 'utf8'));
+const homeOperationsPath = fileURLToPath(new URL('../../../db/007_v2_home_operations.sql', import.meta.url));
+await db.query(await readFile(homeOperationsPath, 'utf8'));
 
 const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
 const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
