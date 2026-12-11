@@ -1,0 +1,18 @@
+# Entorno aislado de validación V2
+
+Este entorno usa el mismo VPS, pero crea un proyecto Docker independiente: PostgreSQL, Redis, API y n8n con volúmenes propios. API y n8n solo escuchan en `127.0.0.1` del VPS (`3001` y `5679`). No tienen rutas Traefik ni publican webhooks. Los flujos V1 publicados y sus datos permanecen en sus contenedores actuales.
+
+## Preparación
+
+Desde una copia de la rama `codex/sainsa-v2` en el VPS, ejecutar `bash scripts/start-v2-validation.sh`. El script genera `.env.v2-validation` con permisos `600`, aplica las migraciones V2 en la base nueva, carga datos ficticios y comprueba `/api/health` y `/healthz`. No imprime claves. El archivo de entorno y los volúmenes no se comparten con producción.
+
+Los 14 JSON de `workflows/v2/` están montados en n8n como `/validation-workflows`, pero siguen inactivos. Una importación en el n8n aislado debe conservar `active=false`, enlazar cada credencial por su ID propio y configurar los ID de subflujos. No copiar ni editar las credenciales de producción hasta acordar el mecanismo de transferencia y comprobar que el destino es este proyecto aislado. La entrada de Meta no se debe cambiar al nuevo webhook mientras el nuevo n8n solo escuche en loopback.
+
+## Pruebas por niveles
+
+1. Confirmar salud de API y n8n, migraciones y datos de ejemplo; comprobar que no hay publicaciones ni puertos públicos nuevos.
+2. Importar los flujos inactivos, resolver las referencias entre flujos y ejecutar casos manuales con eventos sintéticos y datos ficticios. Comprobar un solo mensaje de salida por evento, deduplicación y que el bot respete la pausa humana.
+3. Configurar las cuatro credenciales de prueba en el n8n aislado: entrada `WhatsApp OAuth account 2`, salida `WhatsApp account`, IA `OpenAi account`, agenda `Google Calendar account`. Confirmar el ID del número de prueba y el acceso de Google a los dos calendarios de prueba antes de las llamadas externas.
+4. Solo después de verificar los pasos anteriores, habilitar temporalmente una entrada pública exclusiva de pruebas y coordinar el cambio de webhook de Meta del número de pruebas. Ejecutar los escenarios conectados, conciliar los ID de mensajes y eventos Calendar y restaurar el webhook anterior. No publicar V2 en el n8n actual ni habilitar resultados o recordatorios reales.
+
+La etapa 2 se cierra únicamente con evidencia conectada de WhatsApp, OpenAI y ambos calendarios, además de la matriz de aceptación actualizada. `start-v2-validation.sh` por sí solo no completa esa prueba.

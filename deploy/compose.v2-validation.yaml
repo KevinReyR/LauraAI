@@ -1,0 +1,93 @@
+name: sainsa-v2-validation
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: sainsa_v2_validation
+      POSTGRES_USER: sainsa_validation
+      POSTGRES_PASSWORD: ${SAINSA_V2_TEST_DB_PASSWORD:?required}
+    volumes:
+      - v2_validation_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sainsa_validation -d sainsa_v2_validation"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [validation]
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "yes"]
+    volumes:
+      - v2_validation_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [validation]
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATABASE_URL: postgres://sainsa_validation:${SAINSA_V2_TEST_DB_PASSWORD:?required}@db:5432/sainsa_v2_validation
+      REDIS_URL: redis://redis:6379
+      WEB_ORIGIN: http://127.0.0.1:5679
+      WORKFLOW_SECRET: ${SAINSA_V2_TEST_WORKFLOW_SECRET:?required}
+      DATA_DIR: /data/results
+      SAINSA_REMINDERS_ENABLED: "false"
+      SAINSA_V2_REMINDERS_ENABLED: "false"
+      SAINSA_V2_RESULTS_ENABLED: "false"
+      SAINSA_CALENDAR_ONSITE_ID: 73b6dd92334b25014358b8646d234f46865d5e1593ff7a3ef693650bd100c820@group.calendar.google.com
+      SAINSA_CALENDAR_HOME_ID: 8838229b1b3bef1ca1eee5ef3824839226e60df6fe07b19e2061be54fab7416c@group.calendar.google.com
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - v2_validation_results:/data/results
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [validation]
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.4.6
+    environment:
+      N8N_ENCRYPTION_KEY: ${SAINSA_V2_TEST_N8N_KEY:?required}
+      N8N_HOST: 127.0.0.1
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      N8N_EDITOR_BASE_URL: http://127.0.0.1:5679/
+      WEBHOOK_URL: http://127.0.0.1:5679/
+      N8N_SECURE_COOKIE: "false"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      SAINSA_API_BASE: http://api:3000
+      SAINSA_WORKFLOW_SECRET: ${SAINSA_V2_TEST_WORKFLOW_SECRET:?required}
+      SAINSA_WA_PHONE_ID: ${SAINSA_V2_TEST_WA_PHONE_ID:-}
+      SAINSA_OPENAI_MODEL: ${SAINSA_V2_TEST_OPENAI_MODEL:-gpt-4.1-mini}
+      SAINSA_CALENDAR_ONSITE_ID: 73b6dd92334b25014358b8646d234f46865d5e1593ff7a3ef693650bd100c820@group.calendar.google.com
+      SAINSA_CALENDAR_HOME_ID: 8838229b1b3bef1ca1eee5ef3824839226e60df6fe07b19e2061be54fab7416c@group.calendar.google.com
+    ports:
+      - "127.0.0.1:5679:5678"
+    volumes:
+      - v2_validation_n8n:/home/node/.n8n
+      - ../workflows/v2:/validation-workflows:ro
+    depends_on:
+      api: { condition: service_started }
+    networks: [validation]
+
+volumes:
+  v2_validation_db:
+  v2_validation_redis:
+  v2_validation_results:
+  v2_validation_n8n:
+
+networks:
+  validation:
