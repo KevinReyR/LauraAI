@@ -46,3 +46,17 @@ CREATE TABLE IF NOT EXISTS v2_quote_items (
   unit_price_cents bigint NOT NULL CHECK (unit_price_cents >= 0),
   PRIMARY KEY(quote_id,service_id)
 );
+
+CREATE TABLE IF NOT EXISTS v2_coverage_zones (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  municipality text NOT NULL,
+  neighborhood text NOT NULL,
+  fee_cents bigint NOT NULL CHECK (fee_cents >= 0),
+  active boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(municipality,neighborhood)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS v2_coverage_zone_name_idx
+  ON v2_coverage_zones(lower(municipality),lower(neighborhood));
+ALTER TABLE v2_quotes ADD COLUMN IF NOT EXISTS coverage_zone_id uuid REFERENCES v2_coverage_zones(id);
+ALTER TABLE v2_quotes ADD COLUMN IF NOT EXISTS home_address text;

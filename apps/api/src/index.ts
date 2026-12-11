@@ -15,6 +15,7 @@ import { integrationRoutes } from './routes/integration.js';
 import { v2Routes } from './routes/v2.js';
 import { v2CommercialRoutes } from './routes/v2-commercial.js';
 import { v2StateRoutes } from './routes/v2-state.js';
+import { v2KnowledgeRoutes } from './routes/v2-knowledge.js';
 
 const app = Fastify({ logger: true, bodyLimit: 1024 * 1024, trustProxy: true });
 await app.register(cors, {
@@ -47,6 +48,7 @@ await app.register(integrationRoutes, { prefix: '/api' });
 await app.register(v2Routes, { prefix: '/api' });
 await app.register(v2CommercialRoutes, { prefix: '/api' });
 await app.register(v2StateRoutes, { prefix: '/api' });
+await app.register(v2KnowledgeRoutes, { prefix: '/api' });
 
 await mkdir(config.dataDir, { recursive: true });
 await redis.connect();

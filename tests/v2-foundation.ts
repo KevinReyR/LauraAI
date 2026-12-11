@@ -11,6 +11,7 @@ const { v2Routes } = await import('../apps/api/src/routes/v2.js');
 const { integrationRoutes } = await import('../apps/api/src/routes/integration.js');
 const { v2CommercialRoutes } = await import('../apps/api/src/routes/v2-commercial.js');
 const { v2StateRoutes } = await import('../apps/api/src/routes/v2-state.js');
+const { v2KnowledgeRoutes } = await import('../apps/api/src/routes/v2-knowledge.js');
 const { createSession } = await import('../apps/api/src/security.js');
 const app = Fastify();
 app.setErrorHandler((error, _request, reply) => {
@@ -20,6 +21,7 @@ await app.register(v2Routes, {prefix:'/api'});
 await app.register(integrationRoutes, {prefix:'/api'});
 await app.register(v2CommercialRoutes, {prefix:'/api'});
 await app.register(v2StateRoutes, {prefix:'/api'});
+await app.register(v2KnowledgeRoutes, {prefix:'/api'});
 const headers = {'x-workflow-secret':process.env.WORKFLOW_SECRET!};
 const post = async (path:string, payload:unknown) => app.inject({
   method:'POST',url:`/api/integration/v2${path}`,headers,payload
@@ -292,6 +294,45 @@ try {
   const homeQuote=await post('/quotes',{phone,modality:'domicilio'});
   assert.equal(homeQuote.statusCode,200,homeQuote.body);
   assert.equal(homeQuote.json().totalCents,null,'home fee must not be invented');
+  const homeId=homeQuote.json().quoteId;
+  await post(`/quotes/${homeId}/items`,{phone,serviceId:examIds[0],action:'add'});
+  const outOfArea=await post('/coverage/check',{
+    quoteId:homeId,phone,municipality:'Ciudad ficticia',
+    neighborhood:'Fuera de zona',address:'Calle de prueba 1'
+  });
+  assert.equal(outOfArea.statusCode,200,outOfArea.body);
+  assert.equal(outOfArea.json().covered,false);
+  const zone=await app.inject({method:'PUT',url:'/api/v2/content/coverage-zones',
+    headers:{authorization:`Bearer ${adminToken}`},
+    payload:{municipality:'Ciudad ficticia',neighborhood:'Centro',feeCents:1500000,active:true}});
+  assert.equal(zone.statusCode,200,zone.body);
+  const catalogMeta=await app.inject({method:'GET',url:'/api/v2/content/catalog-metadata',
+    headers:{authorization:`Bearer ${adminToken}`}});
+  assert.equal(catalogMeta.statusCode,200,catalogMeta.body);
+  assert.ok(catalogMeta.json().zones.some((item:{id:string})=>item.id===zone.json().id));
+  const covered=await post('/coverage/check',{
+    quoteId:homeId,phone,municipality:'Ciudad ficticia',
+    neighborhood:'Centro',address:'Calle de prueba 2'
+  });
+  assert.equal(covered.statusCode,200,covered.body);
+  assert.equal(covered.json().covered,true);
+  assert.equal(covered.json().quote.totalCents,2750025);
+  await db.query(
+    `INSERT INTO knowledge_documents(title,body,status,category,is_test)
+     VALUES('Horario de prueba','Atendemos de lunes a viernes.','published','general',true),
+       ('Preparación sin aprobar','Ayuno de prueba.','published','preparation',true),
+       ('Documento vencido','Información vencida.','published','general',true)`,[]
+  );
+  await db.query(
+    "UPDATE knowledge_documents SET valid_until=current_date-1 WHERE title='Documento vencido'"
+  );
+  const faq=await post('/knowledge/retrieve',{question:'Horario de prueba'});
+  assert.equal(faq.statusCode,200,faq.body);
+  assert.equal(faq.json().sources[0].title,'Horario de prueba');
+  const clinical=await post('/knowledge/retrieve',{question:'Preparación sin aprobar'});
+  assert.equal(clinical.json().needsHandoff,true);
+  const outdated=await post('/knowledge/retrieve',{question:'Documento vencido'});
+  assert.equal(outdated.json().needsHandoff,true);
   process.stdout.write('V2 foundation integration tests passed.\n');
 } finally {
   await app.close();

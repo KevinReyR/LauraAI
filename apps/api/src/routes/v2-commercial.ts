@@ -34,8 +34,11 @@ type Exam={id:string;name:string;code:string;price_cents:string;home_eligible:bo
   delivery_hours:number|null;preparation:string;preparation_approved:boolean;synonyms:string[]};
 
 async function quoteSummary(id:string){
-  const quote=await db.query<{id:string;modality:string;expires_at:Date;status:string;version:number}>(
-    'SELECT id,modality,expires_at,status,version FROM v2_quotes WHERE id=$1',[id]
+  const quote=await db.query<{id:string;modality:string;expires_at:Date;status:string;
+    version:number;fee_cents:string|null;coverage_zone_id:string|null}>(
+    `SELECT q.id,q.modality,q.expires_at,q.status,q.version,q.coverage_zone_id,
+       z.fee_cents::text FROM v2_quotes q LEFT JOIN v2_coverage_zones z
+       ON z.id=q.coverage_zone_id AND z.active=true WHERE q.id=$1`,[id]
   );
   if(!quote.rowCount) throw new ApiError(404,'Cotización no encontrada');
   const items=await db.query<{service_id:string;name:string;quantity:number;unit_price_cents:string;
@@ -61,19 +64,108 @@ async function quoteSummary(id:string){
       includesAdditionalExams:pkg.components.some(component=>!selected.has(component))}))
     .sort((a,b)=>a.priceCents-b.priceCents);
   const modality=quote.rows[0]!.modality;
+  const allHomeEligible=items.rows.length>0&&items.rows.every(item=>item.home_eligible);
+  const homeFee=quote.rows[0]!.fee_cents===null?null:cents(quote.rows[0]!.fee_cents);
+  const homeTotal=modality==='domicilio'&&allHomeEligible&&homeFee!==null
+    ? individualTotal+homeFee:null;
   return {quoteId:id,items:items.rows.map(item=>({serviceId:item.service_id,name:item.name,
       quantity:item.quantity,unitPriceCents:cents(item.unit_price_cents),
       preparation:item.preparation_approved?item.preparation:null,
       homeEligible:item.home_eligible})),
     packages:alternatives,individualTotalCents:individualTotal,discountTotalCents:0,
-    homeServiceFeeCents:modality==='domicilio'?null:0,
-    totalCents:modality==='domicilio'?null:individualTotal,currency:'COP',
+    homeServiceFeeCents:modality==='domicilio'?homeFee:0,
+    totalCents:modality==='domicilio'?homeTotal:individualTotal,currency:'COP',
     expiresAt:quote.rows[0]!.expires_at,status:quote.rows[0]!.status,
     version:quote.rows[0]!.version,
-    nextAction:modality==='domicilio'?'validate_coverage':'confirm_or_book'};
+    nextAction:modality==='domicilio'&&homeTotal===null?'validate_coverage':'confirm_or_book'};
 }
 
 export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
+  app.get('/v2/content/catalog-metadata',async request=>{
+    await requireStaff(request);
+    const [exams,packages,zones]=await Promise.all([
+      db.query(`SELECT e.service_id,e.code,e.home_eligible,e.delivery_hours,
+        e.medical_order_required,e.preparation_approved,
+        COALESCE(array_agg(y.synonym) FILTER(WHERE y.synonym IS NOT NULL),'{}') AS synonyms
+        FROM v2_exams e LEFT JOIN v2_exam_synonyms y ON y.exam_id=e.service_id
+        GROUP BY e.service_id`),
+      db.query(`SELECT p.service_id,COALESCE(array_agg(c.exam_id::text)
+        FILTER(WHERE c.exam_id IS NOT NULL),'{}') AS exam_ids
+        FROM v2_packages p LEFT JOIN v2_package_components c ON c.package_id=p.service_id
+        GROUP BY p.service_id`),
+      db.query(`SELECT id,municipality,neighborhood,fee_cents::text,active
+        FROM v2_coverage_zones ORDER BY municipality,neighborhood`)
+    ]);
+    return {exams:exams.rows,packages:packages.rows,zones:zones.rows};
+  });
+
+  app.put('/v2/content/coverage-zones',async request=>{
+    const actor=await requireStaff(request,['administracion']);
+    const body=request.body as {municipality?:unknown;neighborhood?:unknown;
+      feeCents?:unknown;active?:unknown};
+    const municipality=text(body?.municipality,100),neighborhood=text(body?.neighborhood,100);
+    if(!Number.isSafeInteger(body.feeCents)||Number(body.feeCents)<0)
+      throw new ApiError(400,'Tarifa inválida');
+    const saved=await db.query<{id:string}>(
+      `INSERT INTO v2_coverage_zones(municipality,neighborhood,fee_cents,active)
+       VALUES($1,$2,$3,$4) ON CONFLICT(lower(municipality),lower(neighborhood))
+       DO UPDATE SET fee_cents=EXCLUDED.fee_cents,active=EXCLUDED.active,updated_at=now()
+       RETURNING id`,[municipality,neighborhood,body.feeCents,body.active===true]
+    );
+    await db.query(
+      `INSERT INTO audit_log(actor_id,action,entity_type,entity_id)
+       VALUES($1,'v2.coverage.upsert','coverage_zone',$2)`,[actor.id,saved.rows[0]!.id]
+    );
+    return {id:saved.rows[0]!.id};
+  });
+
+  app.post('/integration/v2/coverage/check',async request=>{
+    requireWorkflow(request);
+    const body=request.body as {quoteId?:unknown;phone?:unknown;municipality?:unknown;
+      neighborhood?:unknown;address?:unknown};
+    const quoteId=uuid(body?.quoteId),mobile=phone(body?.phone);
+    const municipality=text(body?.municipality,100),neighborhood=text(body?.neighborhood,100);
+    const address=text(body?.address,300);
+    const client=await db.connect();
+    try{
+      await client.query('BEGIN');
+      const quote=await client.query(
+        `SELECT q.id FROM v2_quotes q JOIN contacts c ON c.id=q.contact_id
+         WHERE q.id=$1 AND c.phone_e164=$2 AND q.modality='domicilio'
+           AND q.status='draft' AND q.expires_at>now() FOR UPDATE OF q`,
+        [quoteId,mobile]
+      );
+      if(!quote.rowCount) throw new ApiError(409,'Cotización domiciliaria no disponible');
+      const zone=await client.query<{id:string;fee_cents:string}>(
+        `SELECT id,fee_cents::text FROM v2_coverage_zones
+         WHERE lower(municipality)=lower($1) AND lower(neighborhood)=lower($2)
+           AND active=true`,[municipality,neighborhood]
+      );
+      if(!zone.rowCount) {
+        await client.query(
+          `UPDATE v2_quotes SET coverage_zone_id=NULL,home_address=NULL,version=version+1,
+             updated_at=now() WHERE id=$1`,[quoteId]
+        );
+        await client.query('COMMIT');
+        return {covered:false,message:'El domicilio está fuera de cobertura; podemos atenderte en sede.'};
+      }
+      const ineligible=await client.query<{name:string}>(
+        `SELECT s.name FROM v2_quote_items i JOIN v2_exams e ON e.service_id=i.service_id
+         JOIN services s ON s.id=i.service_id
+         WHERE i.quote_id=$1 AND e.home_eligible=false`,[quoteId]
+      );
+      if(ineligible.rowCount) throw new ApiError(409,
+        'La cotización incluye exámenes no habilitados a domicilio');
+      await client.query(
+        `UPDATE v2_quotes SET coverage_zone_id=$2,home_address=$3,
+           version=version+1,updated_at=now() WHERE id=$1`,[quoteId,zone.rows[0]!.id,address]
+      );
+      await client.query('COMMIT');
+      return {covered:true,feeCents:cents(zone.rows[0]!.fee_cents),quote:await quoteSummary(quoteId)};
+    }catch(error){await client.query('ROLLBACK');throw error;}
+    finally{client.release();}
+  });
+
   app.put('/v2/content/exams/:id',async request=>{
     const actor=await requireStaff(request,['administracion']);
     const serviceId=uuid((request.params as {id:string}).id);

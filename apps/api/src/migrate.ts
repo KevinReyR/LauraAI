@@ -10,6 +10,8 @@ const v2Path = fileURLToPath(new URL('../../../db/003_v2_foundation.sql', import
 await db.query(await readFile(v2Path, 'utf8'));
 const commercialPath = fileURLToPath(new URL('../../../db/004_v2_commercial.sql', import.meta.url));
 await db.query(await readFile(commercialPath, 'utf8'));
+const knowledgePath = fileURLToPath(new URL('../../../db/005_v2_knowledge.sql', import.meta.url));
+await db.query(await readFile(knowledgePath, 'utf8'));
 
 const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
 const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;

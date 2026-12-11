@@ -5,6 +5,9 @@ type Service = {id:string;name:string;category:string;price_cop:string;duration_
 type Location = {id:string;name:string;address:string;hours:Record<string,string>;active:boolean};
 type Document = {id:string;title:string;body:string;status:'draft'|'published';version:number;is_test:boolean};
 type Section = 'servicios'|'sedes'|'conocimiento';
+type CatalogMeta = {exams:Array<{service_id:string;code:string;home_eligible:boolean;synonyms:string[]}>;
+  packages:Array<{service_id:string;exam_ids:string[]}>;
+  zones:Array<{id:string;municipality:string;neighborhood:string;fee_cents:string;active:boolean}>};
 const days = ['lunes','martes','miércoles','jueves','viernes','sábado','domingo'];
 
 export default function Content({api}:{api:Api}) {
@@ -12,6 +15,15 @@ export default function Content({api}:{api:Api}) {
   const [services,setServices] = useState<Service[]>([]);
   const [locations,setLocations] = useState<Location[]>([]);
   const [documents,setDocuments] = useState<Document[]>([]);
+  const [catalogMeta,setCatalogMeta] = useState<CatalogMeta>({exams:[],packages:[],zones:[]});
+  const [itemType,setItemType] = useState<'exam'|'package'>('exam');
+  const [examCode,setExamCode] = useState('');
+  const [synonyms,setSynonyms] = useState('');
+  const [homeEligible,setHomeEligible] = useState(false);
+  const [componentIds,setComponentIds] = useState<string[]>([]);
+  const [municipality,setMunicipality] = useState('');
+  const [neighborhood,setNeighborhood] = useState('');
+  const [feeCents,setFeeCents] = useState('');
   const [selected,setSelected] = useState<string|null>(null);
   const [name,setName] = useState('');
   const [category,setCategory] = useState('clinico');
@@ -25,10 +37,11 @@ export default function Content({api}:{api:Api}) {
   const [notice,setNotice] = useState('');
 
   async function load() {
-    const [s,l,d] = await Promise.all([
-      api.get<{items:Service[]}>('/services'),api.get<{items:Location[]}>('/locations'),api.get<{items:Document[]}>('/knowledge')
+    const [s,l,d,m] = await Promise.all([
+      api.get<{items:Service[]}>('/services'),api.get<{items:Location[]}>('/locations'),
+      api.get<{items:Document[]}>('/knowledge'),api.get<CatalogMeta>('/v2/content/catalog-metadata')
     ]);
-    setServices(s.items);setLocations(l.items);setDocuments(d.items);
+    setServices(s.items);setLocations(l.items);setDocuments(d.items);setCatalogMeta(m);
   }
   useEffect(()=>{void load().catch(cause=>setError((cause as Error).message));},[api]);
 
@@ -37,6 +50,11 @@ export default function Content({api}:{api:Api}) {
     if(next==='servicios') {
       const item = services.find(x=>x.id===id)!;
       setName(item.name);setCategory(item.category);setPrice(item.price_cop);setDuration(String(item.duration_minutes));setPreparation(item.preparation);
+      const exam=catalogMeta.exams.find(x=>x.service_id===id);
+      const pkg=catalogMeta.packages.find(x=>x.service_id===id);
+      setItemType(pkg?'package':'exam');setExamCode(exam?.code||'');
+      setSynonyms(exam?.synonyms.join(', ')||'');setHomeEligible(exam?.home_eligible||false);
+      setComponentIds(pkg?.exam_ids||[]);
     } else if(next==='sedes') {
       const item=locations.find(x=>x.id===id)!;
       setName(item.name);setAddress(item.address);setHours(item.hours||{});
@@ -73,6 +91,28 @@ export default function Content({api}:{api:Api}) {
     catch(cause) {setError((cause as Error).message);}
   }
 
+  async function saveV2Metadata(event:FormEvent) {
+    event.preventDefault();setError('');setNotice('');
+    if(!selected) return;
+    try {
+      if(itemType==='exam') await api.put(`/v2/content/exams/${selected}`,{
+        code:examCode,homeEligible,synonyms:synonyms.split(',').map(x=>x.trim()).filter(Boolean)
+      });
+      else await api.put(`/v2/content/packages/${selected}`,{examIds:componentIds});
+      await load();setNotice('Metadatos V2 guardados.');
+    } catch(cause){setError((cause as Error).message);}
+  }
+  async function saveZone(event:FormEvent) {
+    event.preventDefault();setError('');setNotice('');
+    try {
+      await api.put('/v2/content/coverage-zones',{
+        municipality,neighborhood,feeCents:Number(feeCents),active:true
+      });
+      await load();setNotice('Zona de prueba guardada.');
+      setMunicipality('');setNeighborhood('');setFeeCents('');
+    } catch(cause){setError((cause as Error).message);}
+  }
+
   return <div className="stack gap-lg">
     <div className="intro-row"><p>Los precios, sedes y horarios se consultan como datos exactos. Las preguntas frecuentes y preparaciones publicadas alimentan la búsqueda RAG.</p><span className="subtle-badge">Contenido ficticio</span></div>
     <div className="segmented" role="tablist" aria-label="Tipo de contenido">{(['servicios','sedes','conocimiento'] as Section[]).map(item=><button role="tab" aria-selected={section===item} key={item} className={section===item?'active':''} onClick={()=>switchSection(item)}>{item==='conocimiento'?'Conocimiento':item==='sedes'?'Sedes':'Servicios'}</button>)}</div>
@@ -94,8 +134,32 @@ export default function Content({api}:{api:Api}) {
           {section==='conocimiento'&&<label>Texto de conocimiento<textarea value={body} onChange={e=>setBody(e.target.value)} rows={11} required /></label>}
           <button className="primary">Guardar {section==='conocimiento'?'borrador':'cambios'}</button>
         </form>
+        {section==='servicios'&&selected&&<form className="stack gap-md" onSubmit={saveV2Metadata}>
+          <h3>Catálogo V2</h3>
+          <label>Tipo<select value={itemType} onChange={e=>setItemType(e.target.value as 'exam'|'package')}>
+            <option value="exam">Examen</option><option value="package">Paquete</option></select></label>
+          {itemType==='exam'?<>
+            <label>Código<input value={examCode} onChange={e=>setExamCode(e.target.value)} required /></label>
+            <label>Sinónimos, separados por coma<input value={synonyms} onChange={e=>setSynonyms(e.target.value)} /></label>
+            <label className="checkline"><input type="checkbox" checked={homeEligible} onChange={e=>setHomeEligible(e.target.checked)} /> Habilitado a domicilio</label>
+          </>:<fieldset><legend>Exámenes incluidos</legend>{catalogMeta.exams.map(exam=><label className="checkline" key={exam.service_id}>
+            <input type="checkbox" checked={componentIds.includes(exam.service_id)} onChange={e=>setComponentIds(current=>e.target.checked?[...current,exam.service_id]:current.filter(id=>id!==exam.service_id))} />
+            {services.find(service=>service.id===exam.service_id)?.name||exam.code}</label>)}</fieldset>}
+          <button className="quiet">Guardar catálogo V2</button>
+        </form>}
       </section>
     </div>
+    {section==='servicios'&&<section className="panel padded stack gap-md">
+      <h2>Cobertura a domicilio V2</h2>
+      <p>Solo las zonas activas permiten calcular desplazamiento.</p>
+      <form className="form-grid" onSubmit={saveZone}>
+        <label>Municipio<input value={municipality} onChange={e=>setMunicipality(e.target.value)} required /></label>
+        <label>Barrio<input value={neighborhood} onChange={e=>setNeighborhood(e.target.value)} required /></label>
+        <label>Tarifa de desplazamiento, centavos COP<input type="number" min="0" value={feeCents} onChange={e=>setFeeCents(e.target.value)} required /></label>
+        <button className="quiet">Guardar zona</button>
+      </form>
+      <p>{catalogMeta.zones.length} zonas configuradas.</p>
+    </section>}
     {notice&&<p className="success" role="status">{notice}</p>}{error&&<p className="error" role="alert">{error}</p>}
   </div>;
 }
