@@ -1,0 +1,790 @@
+{
+  "name": "SAINSA | AI Orchestrator & Conversation State | V2",
+  "active": false,
+  "nodes": [
+    {
+      "id": "d24d1f2c-9cdd-4264-a68e-9f167e9505ea",
+      "name": "Orchestrator Input",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        -800,
+        -120
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "874a108b-b7a9-4dda-adee-662b5e27663f",
+      "name": "Orchestrator Recovery",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -800,
+        120
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f494a557-91dc-458d-a7a6-f321b7bfb92d",
+      "name": "Claim Incoming Messages",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -560,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('messages/claim') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({limit:20})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "dec44bfb-8cd6-44ee-a2d6-d95380ddb9a8",
+      "name": "Each Incoming Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().flatMap((item,index)=>(item.json.items||[])\n    .map(message=>({json:message,pairedItem:{item:index}})));"
+      }
+    },
+    {
+      "id": "f49be5cc-e4ef-48e2-a3da-c561c317e100",
+      "name": "Quick Response Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        -160
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>{\n    const body=String(item.json.body||'');\n    const safe=/cita|agend|precio|examen|paquete|horario|sede|domicilio|convenio|pago|direcci[oó]n/i.test(body)\n      && !/resultado|pdf|hemoglobina|glucemia|positivo|negativo|diagn[oó]stico|medicamento|interpreta|urgencia|emergencia/i.test(body)\n      && !/^(hola|buenos dias|buen dia|buenas|saludos|si|sí|enviar|[0-9]{6})[!., ]*$/i.test(body.trim());\n    return !safe;\n  });"
+      }
+    },
+    {
+      "id": "d26cd625-fa33-4477-a0ed-f93285579a3d",
+      "name": "Needs Intent Model",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        160
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().flatMap((item,index)=>{\n    const body=String(item.json.body||'');\n    const safe=/cita|agend|precio|examen|paquete|horario|sede|domicilio|convenio|pago|direcci[oó]n/i.test(body)\n      && !/resultado|pdf|hemoglobina|glucemia|positivo|negativo|diagn[oó]stico|medicamento|interpreta|urgencia|emergencia/i.test(body)\n      && !/^(hola|buenos dias|buen dia|buenas|saludos|si|sí|enviar|[0-9]{6})[!., ]*$/i.test(body.trim());\n    return safe\n      ?[{json:{...item.json,safeBody:body.slice(0,1000)\n        .replace(/[0-9]{7,}/g,'[número]').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}/g,'[correo]')},pairedItem:{item:index}}]\n      :[];\n  });"
+      }
+    },
+    {
+      "id": "a50e5d7a-db3c-4a4a-a4a7-14bb5ac95268",
+      "name": "Quick Reply Transaction",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        -160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('messages/' + $json.id + '/respond') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$json.processing_token})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "d24db77a-3380-41f9-a04f-e981cbe7c96d",
+      "name": "Classify V2 Intent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({model:$env.SAINSA_OPENAI_MODEL||'gpt-4o-mini',temperature:0,\n    response_format:{type:'json_object'},messages:[\n      {role:'system',content:'Clasifica solicitudes administrativas de SAINSA IPS. Responde SOLO JSON con intents, una lista de 1 a 4 valores de: greeting,faq,exam_search,onsite_booking,home_booking,appointment_query,appointment_reschedule,appointment_cancel,results_query,human_handoff,emergency,unknown. No des consejo médico.'},\n      {role:'user',content:$json.safeBody}]})) }}",
+        "options": {}
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "OpenAi account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "8bef9003-671d-4b0e-a07f-5c5cc814e220",
+      "name": "Validated Intent Hint",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        160
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((item,index)=>{\n    let ai=null;\n    try {const parsed=JSON.parse(item.json.choices?.[0]?.message?.content||'');\n      const allowed=new Set(['greeting','faq','exam_search','onsite_booking','home_booking',\n        'appointment_query','appointment_reschedule','appointment_cancel','results_query',\n        'human_handoff','emergency','unknown']);\n      if(Array.isArray(parsed.intents)&&parsed.intents.length>=1&&parsed.intents.length<=4&&\n        parsed.intents.every(v=>allowed.has(v))) ai={intents:parsed.intents};\n    } catch {}\n    const source=$('Needs Intent Model').item.json;\n    return {json:{id:source.id,processing_token:source.processing_token,\n      safeBody:source.safeBody,ai},pairedItem:{item:index}};\n  });"
+      }
+    },
+    {
+      "id": "6d867d19-bd2b-4fee-a666-d631a088a953",
+      "name": "Knowledge Intent Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        -80
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.ai?.intents?.includes('faq'));"
+      }
+    },
+    {
+      "id": "369d3619-6537-4ca8-a030-658caa1c9df6",
+      "name": "Commercial Intent Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        160
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>\n    !item.json.ai?.intents?.includes('faq')&&item.json.ai?.intents?.includes('exam_search'));"
+      }
+    },
+    {
+      "id": "13806000-8f79-4d36-a487-89d110c4f968",
+      "name": "On-site Intent Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        320
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>\n    !item.json.ai?.intents?.includes('faq')&&!item.json.ai?.intents?.includes('exam_search')&&\n    item.json.ai?.intents?.includes('onsite_booking'));"
+      }
+    },
+    {
+      "id": "15844433-d75e-4dc4-a948-555809967bc0",
+      "name": "Home Intent Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        480
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>\n    !item.json.ai?.intents?.includes('faq')&&!item.json.ai?.intents?.includes('exam_search')&&\n    !item.json.ai?.intents?.includes('onsite_booking')&&\n    item.json.ai?.intents?.includes('home_booking'));"
+      }
+    },
+    {
+      "id": "b1d8366b-8424-483e-a398-34c16e704566",
+      "name": "Management Intent Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        640
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>\n    !item.json.ai?.intents?.some(v=>['faq','exam_search','onsite_booking','home_booking'].includes(v))&&\n    item.json.ai?.intents?.some(v=>\n      ['appointment_query','appointment_reschedule','appointment_cancel'].includes(v)));"
+      }
+    },
+    {
+      "id": "20ac3a1e-8ac7-4692-a417-92e05a06af02",
+      "name": "Other Intent Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        400
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>\n    !item.json.ai?.intents?.some(v=>['faq','exam_search','onsite_booking','home_booking',\n      'appointment_query','appointment_reschedule','appointment_cancel'].includes(v)));"
+      }
+    },
+    {
+      "id": "cf20f6bc-b455-461d-aa0a-25dde9f5ee09",
+      "name": "Knowledge Workflow Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        -80
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((item,index)=>({json:{question:item.json.safeBody},\n    pairedItem:{item:index}}));"
+      }
+    },
+    {
+      "id": "abc4c05a-4998-4587-aaff-d7bca7edeeb5",
+      "name": "Commercial Workflow Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        160
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((item,index)=>({json:{action:'search',\n    query:item.json.safeBody},pairedItem:{item:index}}));"
+      }
+    },
+    {
+      "id": "1cb72110-99a8-4a3b-a274-9eb9a1e9a104",
+      "name": "On-site Workflow Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        320
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((item,index)=>({json:{\n    action:'message',id:item.json.id,processing_token:item.json.processing_token,\n    ai:item.json.ai},pairedItem:{item:index}}));"
+      }
+    },
+    {
+      "id": "986ed256-21d0-4edf-adab-20abf789ca47",
+      "name": "Home Workflow Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        480
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((item,index)=>({json:{\n    action:'message',id:item.json.id,processing_token:item.json.processing_token,\n    ai:item.json.ai},pairedItem:{item:index}}));"
+      }
+    },
+    {
+      "id": "4db97b91-37f2-4e37-a336-2192c3a220cf",
+      "name": "Management Workflow Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        640
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((item,index)=>({json:{\n    action:'message',id:item.json.id,processing_token:item.json.processing_token,\n    ai:item.json.ai},pairedItem:{item:index}}));"
+      }
+    },
+    {
+      "id": "fc56f52a-58db-4300-aaa6-04ccccf8faa4",
+      "name": "Run Approved Knowledge",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1080,
+        -80
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $env.SAINSA_V2_WF03_ID }}",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "0abd29de-df78-433e-a0ed-a5ff90fa5583",
+      "name": "Run Official Catalog",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1080,
+        160
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $env.SAINSA_V2_WF04_ID }}",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "fd91a57e-7285-4042-afa7-e6a8efb50b36",
+      "name": "Run On-site Booking",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1080,
+        320
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $env.SAINSA_V2_WF05_ID }}",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "b6242f9d-bf50-4516-a15b-ef374d678849",
+      "name": "Run Home Booking",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1080,
+        480
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $env.SAINSA_V2_WF06_ID }}",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "a8dc2c4f-2443-4e58-a464-ea97e775b107",
+      "name": "Run Appointment Management",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1080,
+        640
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $env.SAINSA_V2_WF07_ID }}",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "b0061f6f-788e-468c-a93c-91fe642b24d9",
+      "name": "Knowledge Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        -80
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((item,index)=>{\n    const source=$('Knowledge Intent Only').item.json;\n    return {json:{id:source.id,processing_token:source.processing_token,ai:source.ai,\n      context:{knowledgeSourceId:item.json.sources?.[0]?.documentId||null}},pairedItem:{item:index}};\n  });"
+      }
+    },
+    {
+      "id": "846fc4c6-5459-4986-ad26-271d7d235745",
+      "name": "Catalog Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        160
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((item,index)=>{\n    const source=$('Commercial Intent Only').item.json;\n    return {json:{id:source.id,processing_token:source.processing_token,ai:source.ai,\n      context:{catalogServiceId:item.json.ambiguous?null:item.json.items?.[0]?.id||null,\n        catalogAmbiguous:item.json.ambiguous===true,\n        catalogNotFound:!item.json.items?.length,\n        catalogCandidateIds:item.json.ambiguous?item.json.items?.slice(0,3).map(v=>v.id):[]}},\n      pairedItem:{item:index}};\n  });"
+      }
+    },
+    {
+      "id": "3c9a320a-8145-40ae-a796-38171dcb97ec",
+      "name": "Ready for Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        160
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "93c38f04-db41-4261-ae46-0eee264c02f1",
+      "name": "AI Guided Reply Transaction",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1740,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('messages/' + $json.id + '/respond') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$json.processing_token,ai:$json.ai,context:$json.context||{}})) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Orchestrator Input": {
+      "main": [
+        [
+          {
+            "node": "Claim Incoming Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Incoming Messages": {
+      "main": [
+        [
+          {
+            "node": "Each Incoming Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quick Response Only": {
+      "main": [
+        [
+          {
+            "node": "Quick Reply Transaction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Intent Model": {
+      "main": [
+        [
+          {
+            "node": "Classify V2 Intent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify V2 Intent": {
+      "main": [
+        [
+          {
+            "node": "Validated Intent Hint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Knowledge Intent Only": {
+      "main": [
+        [
+          {
+            "node": "Knowledge Workflow Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Knowledge Workflow Input": {
+      "main": [
+        [
+          {
+            "node": "Run Approved Knowledge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Approved Knowledge": {
+      "main": [
+        [
+          {
+            "node": "Knowledge Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Knowledge Decision": {
+      "main": [
+        [
+          {
+            "node": "Ready for Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ready for Reply": {
+      "main": [
+        [
+          {
+            "node": "AI Guided Reply Transaction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Commercial Intent Only": {
+      "main": [
+        [
+          {
+            "node": "Commercial Workflow Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Commercial Workflow Input": {
+      "main": [
+        [
+          {
+            "node": "Run Official Catalog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Official Catalog": {
+      "main": [
+        [
+          {
+            "node": "Catalog Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validated Intent Hint": {
+      "main": [
+        [
+          {
+            "node": "Knowledge Intent Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Commercial Intent Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "On-site Intent Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Home Intent Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Management Intent Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Other Intent Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On-site Intent Only": {
+      "main": [
+        [
+          {
+            "node": "On-site Workflow Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On-site Workflow Input": {
+      "main": [
+        [
+          {
+            "node": "Run On-site Booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Home Intent Only": {
+      "main": [
+        [
+          {
+            "node": "Home Workflow Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Home Workflow Input": {
+      "main": [
+        [
+          {
+            "node": "Run Home Booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Management Intent Only": {
+      "main": [
+        [
+          {
+            "node": "Management Workflow Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Management Workflow Input": {
+      "main": [
+        [
+          {
+            "node": "Run Appointment Management",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catalog Decision": {
+      "main": [
+        [
+          {
+            "node": "Ready for Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Other Intent Only": {
+      "main": [
+        [
+          {
+            "node": "Ready for Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Each Incoming Message": {
+      "main": [
+        [
+          {
+            "node": "Quick Response Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Needs Intent Model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Orchestrator Recovery": {
+      "main": [
+        [
+          {
+            "node": "Claim Incoming Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bogota",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": []
+}

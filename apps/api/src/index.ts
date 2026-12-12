@@ -12,12 +12,22 @@ import { contentRoutes } from './routes/content.js';
 import { appointmentRoutes } from './routes/appointments.js';
 import { resultRoutes } from './routes/results.js';
 import { integrationRoutes } from './routes/integration.js';
+import { v2Routes } from './routes/v2.js';
+import { v2CommercialRoutes } from './routes/v2-commercial.js';
+import { v2StateRoutes } from './routes/v2-state.js';
+import { v2KnowledgeRoutes } from './routes/v2-knowledge.js';
+import { v2OrchestratorRoutes } from './routes/v2-orchestrator.js';
+import { v2BookingRoutes } from './routes/v2-bookings.js';
+import { v2ResultRoutes } from './routes/v2-results.js';
+import { v2CalendarRoutes } from './routes/v2-calendar.js';
+import { v2ReminderRoutes } from './routes/v2-reminders.js';
+import { v2OperationsRoutes } from './routes/v2-operations.js';
 
 const app = Fastify({ logger: true, bodyLimit: 1024 * 1024, trustProxy: true });
 await app.register(cors, {
   origin: config.webOrigin,
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Workflow-Secret'],
-  methods: ['GET','POST','PATCH','DELETE']
+  methods: ['GET','POST','PUT','PATCH','DELETE']
 });
 await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024, files: 1 } });
 
@@ -41,6 +51,16 @@ await app.register(contentRoutes, { prefix: '/api' });
 await app.register(appointmentRoutes, { prefix: '/api' });
 await app.register(resultRoutes, { prefix: '/api' });
 await app.register(integrationRoutes, { prefix: '/api' });
+await app.register(v2Routes, { prefix: '/api' });
+await app.register(v2CommercialRoutes, { prefix: '/api' });
+await app.register(v2StateRoutes, { prefix: '/api' });
+await app.register(v2KnowledgeRoutes, { prefix: '/api' });
+await app.register(v2OrchestratorRoutes, { prefix: '/api' });
+await app.register(v2BookingRoutes, { prefix: '/api' });
+await app.register(v2ResultRoutes, { prefix: '/api' });
+await app.register(v2CalendarRoutes, { prefix: '/api' });
+await app.register(v2ReminderRoutes, { prefix: '/api' });
+await app.register(v2OperationsRoutes, { prefix: '/api' });
 
 await mkdir(config.dataDir, { recursive: true });
 await redis.connect();

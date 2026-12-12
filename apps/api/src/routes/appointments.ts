@@ -4,7 +4,7 @@ import type { PoolClient } from 'pg';
 import { db, audit } from '../db.js';
 import { ApiError, requireStaff, text, uuid } from '../security.js';
 
-type Rule = {
+export type Rule = {
   id: string; kind: 'sede'|'domicilio'; service_id: string|null; location_id: string|null;
   weekday: number; start_time: string; end_time: string; slot_minutes: number; capacity: number;
 };
@@ -22,7 +22,10 @@ export async function findAvailability(query: AvailabilityQuery) {
   }
   const rows = await db.query(
     `SELECT r.id AS rule_id,r.kind,r.location_id,r.service_id,r.slot_minutes,r.capacity,slots.starts_at,
-     (SELECT count(*)::int FROM appointments a WHERE a.rule_id=r.id AND a.starts_at=slots.starts_at AND a.status='confirmed') AS used
+     ((SELECT count(*)::int FROM appointments a WHERE a.rule_id=r.id AND a.starts_at=slots.starts_at
+       AND a.status='confirmed' AND a.v2_home_visit_id IS NULL)
+      +(SELECT count(*)::int FROM v2_home_visits h WHERE h.rule_id=r.id
+       AND h.starts_at=slots.starts_at AND h.status='confirmed')) AS used
      FROM availability_rules r
      CROSS JOIN LATERAL generate_series(
        ($2::date+r.start_time) AT TIME ZONE 'America/Bogota',
@@ -58,7 +61,7 @@ function timeMinutes(value: string): number {
   return (hours || 0) * 60 + (minutes || 0);
 }
 
-function validateSlot(rule: Rule, startsAt: string): Date {
+export function validateSlot(rule: Rule, startsAt: string): Date {
   const date = new Date(startsAt);
   if (Number.isNaN(date.getTime()) || !/([zZ]|[+-]\d{2}:\d{2})$/.test(startsAt)) {
     throw new ApiError(400, 'El horario debe incluir zona horaria');
@@ -76,16 +79,16 @@ function validateSlot(rule: Rule, startsAt: string): Date {
   return date;
 }
 
-async function queueCalendar(client: PoolClient, appointmentId: string, operation: 'upsert'|'delete'): Promise<void> {
+async function queueCalendar(client: PoolClient, appointmentId: string, operation: 'upsert'|'delete', consumerVersion = 1): Promise<void> {
   const calendarEventId = `sainsa${appointmentId.replaceAll('-', '')}`;
   await client.query(
-    "INSERT INTO integration_outbox (kind,dedupe_key,payload) VALUES ($1,$2,$3)",
+    "INSERT INTO integration_outbox (kind,dedupe_key,payload,consumer_version) VALUES ($1,$2,$3,$4)",
     [`calendar.${operation}`, `calendar:${appointmentId}:${randomUUID()}`,
-     JSON.stringify({ appointmentId, calendarEventId })]
+     JSON.stringify({ appointmentId, calendarEventId }),consumerVersion]
   );
 }
 
-export async function bookAppointment(input: Booking, actorId: string|null, transactionClient?: PoolClient): Promise<{id:string; startsAt:string}> {
+export async function bookAppointment(input: Booking, actorId: string|null, transactionClient?: PoolClient, consumerVersion = 1): Promise<{id:string; startsAt:string}> {
   const contactId = uuid(input.contactId);
   const ruleId = uuid(input.ruleId);
   const serviceId = input.serviceId ? uuid(input.serviceId) : null;
@@ -111,19 +114,23 @@ export async function bookAppointment(input: Booking, actorId: string|null, tran
       }
     }
     const occupied = await client.query<{count:string}>(
-      "SELECT count(*)::text AS count FROM appointments WHERE rule_id=$1 AND starts_at=$2 AND status='confirmed'",
+      `SELECT ((SELECT count(*) FROM appointments WHERE rule_id=$1 AND starts_at=$2
+        AND status='confirmed' AND v2_home_visit_id IS NULL)
+        +(SELECT count(*) FROM v2_home_visits WHERE rule_id=$1 AND starts_at=$2
+        AND status='confirmed'))::text AS count`,
       [ruleId, start]
     );
     if (Number(occupied.rows[0]!.count) >= rule.capacity) throw new ApiError(409, 'El cupo ya está lleno');
     const end = new Date(start.getTime() + rule.slot_minutes * 60_000);
     const inserted = await client.query<{id:string}>(
-      `INSERT INTO appointments (contact_id,service_id,kind,location_id,rule_id,starts_at,ends_at,address,notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      `INSERT INTO appointments (contact_id,service_id,kind,location_id,rule_id,starts_at,ends_at,address,notes,consumer_version)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
       [contactId, serviceId, rule.kind, rule.location_id, ruleId, start, end,
-       rule.kind === 'domicilio' ? input.address?.trim() : null, input.notes?.trim() || null]
+       rule.kind === 'domicilio' ? input.address?.trim() : null, input.notes?.trim() || null,
+       consumerVersion]
     );
     const id = inserted.rows[0]!.id;
-    await queueCalendar(client, id, 'upsert');
+    await queueCalendar(client, id, 'upsert', consumerVersion);
     if (ownsTransaction) {
       await client.query('COMMIT');
       await audit(actorId, 'appointment.create', 'appointment', id, { kind: rule.kind });
@@ -139,12 +146,16 @@ export async function cancelAppointment(id: string, actorId: string|null): Promi
   const client = await db.connect();
   try {
     await client.query('BEGIN');
+    const original=await client.query<{consumer_version:number}>(`SELECT consumer_version
+      FROM appointments WHERE id=$1 AND status='confirmed' AND v2_home_visit_id IS NULL
+      FOR UPDATE`,[uuid(id)]);
+    if(!original.rowCount) throw new ApiError(404,'Cita individual activa no encontrada');
     const changed = await client.query(
-      "UPDATE appointments SET status='cancelled',sync_state='pending',updated_at=now() WHERE id=$1 AND status='confirmed' RETURNING id",
+      "UPDATE appointments SET status='cancelled',sync_state='pending',updated_at=now() WHERE id=$1 AND status='confirmed' AND v2_home_visit_id IS NULL RETURNING id",
       [uuid(id)]
     );
     if (!changed.rowCount) throw new ApiError(404, 'Cita activa no encontrada');
-    await queueCalendar(client, id, 'delete');
+    await queueCalendar(client, id, 'delete',original.rows[0]!.consumer_version);
     await client.query('COMMIT');
     await audit(actorId, 'appointment.cancel', 'appointment', id);
   } catch (error) {
@@ -153,14 +164,15 @@ export async function cancelAppointment(id: string, actorId: string|null): Promi
   } finally { client.release(); }
 }
 
-export async function rescheduleAppointment(id: string, ruleId: string, startsAt: string, actorId: string|null, transactionClient?: PoolClient): Promise<void> {
+export async function rescheduleAppointment(id: string, ruleId: string, startsAt: string, actorId: string|null, transactionClient?: PoolClient, consumerVersion = 1): Promise<void> {
   id = uuid(id); ruleId = uuid(ruleId);
   const client = transactionClient || await db.connect();
   const ownsTransaction = !transactionClient;
   try {
     if (ownsTransaction) await client.query('BEGIN');
-    const original = await client.query<{kind:string;service_id:string|null;address:string|null}>(
-      "SELECT kind,service_id,address FROM appointments WHERE id=$1 AND status='confirmed' FOR UPDATE", [id]
+    const original = await client.query<{kind:string;service_id:string|null;address:string|null;
+      consumer_version:number}>(
+      "SELECT kind,service_id,address,consumer_version FROM appointments WHERE id=$1 AND status='confirmed' AND v2_home_visit_id IS NULL FOR UPDATE", [id]
     );
     if (!original.rowCount) throw new ApiError(404, 'Cita activa no encontrada');
     const found = await client.query<Rule>('SELECT * FROM availability_rules WHERE id=$1 AND active=true FOR UPDATE', [ruleId]);
@@ -169,17 +181,22 @@ export async function rescheduleAppointment(id: string, ruleId: string, startsAt
     if (rule.service_id && rule.service_id !== original.rows[0]!.service_id) throw new ApiError(409, 'Servicio incompatible');
     const start = validateSlot(rule, startsAt);
     const occupied = await client.query<{count:string}>(
-      "SELECT count(*)::text AS count FROM appointments WHERE rule_id=$1 AND starts_at=$2 AND status='confirmed' AND id<>$3",
+      `SELECT ((SELECT count(*) FROM appointments WHERE rule_id=$1 AND starts_at=$2
+        AND status='confirmed' AND v2_home_visit_id IS NULL AND id<>$3)
+        +(SELECT count(*) FROM v2_home_visits WHERE rule_id=$1 AND starts_at=$2
+        AND status='confirmed'))::text AS count`,
       [ruleId, start, id]
     );
     if (Number(occupied.rows[0]!.count) >= rule.capacity) throw new ApiError(409, 'El cupo ya está lleno');
     const end = new Date(start.getTime() + rule.slot_minutes * 60_000);
     await client.query(
       `UPDATE appointments SET rule_id=$2,location_id=$3,starts_at=$4,ends_at=$5,
-       sync_state='pending',updated_at=now() WHERE id=$1`,
-      [id, ruleId, rule.location_id, start, end]
+       sync_state='pending',consumer_version=$6,updated_at=now() WHERE id=$1`,
+      [id, ruleId, rule.location_id, start, end,
+        consumerVersion===2?2:original.rows[0]!.consumer_version]
     );
-    await queueCalendar(client, id, 'upsert');
+    await queueCalendar(client, id, 'upsert',
+      consumerVersion===2?2:original.rows[0]!.consumer_version);
     if (ownsTransaction) {
       await client.query('COMMIT');
       await audit(actorId, 'appointment.reschedule', 'appointment', id);

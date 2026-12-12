@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Api } from '../api';
 
-type Contact = {id:string;full_name:string;phone_e164:string;identity_verified_at:string|null;consent_verified_at:string|null};
+type Contact = {id:string;full_name:string;phone_e164:string;email:string|null;
+  consent_form_date:string|null;identity_verified_at:string|null;consent_verified_at:string|null};
 type ResultFile = {id:string;original_name:string;bytes:number;created_at:string};
 type Notice = {id:string;contact_id:string;full_name:string;phone_e164:string;state:string;file_count:number;created_at:string};
 
@@ -17,6 +18,7 @@ export default function Results({api}:{api:Api}) {
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
   const contact=contacts.find(item=>item.id===contactId);
+  const v2ResultsEnabled=import.meta.env.VITE_SAINSA_V2_RESULTS_ENABLED==='true';
 
   async function load() {
     const [c,n] = await Promise.all([
@@ -58,7 +60,8 @@ export default function Results({api}:{api:Api}) {
   async function createNotice() {
     setBusy(true);setError('');setNotice('');
     try {
-      await api.post('/results/notices',{contactId,fileIds:chosen});
+      await api.post(v2ResultsEnabled?'/v2/results/notices':'/results/notices',
+        {contactId,fileIds:chosen});
       setChosen([]);await load();setNotice('Aviso preparado. El flujo de WhatsApp lo enviará desde la cola de integración.');
     } catch(cause){setError((cause as Error).message);}
     finally{setBusy(false);}
@@ -70,7 +73,7 @@ export default function Results({api}:{api:Api}) {
       <section className="panel padded">
         <div className="panel-heading"><div><p className="eyebrow">Paciente</p><h2>Preparar resultados</h2></div></div>
         <label>Contacto<select value={contactId} onChange={e=>setContactId(e.target.value)}><option value="">Selecciona un paciente</option>{contacts.map(item=><option key={item.id} value={item.id}>{item.full_name} · {item.phone_e164}</option>)}</select></label>
-        {contact&&<div className="verification-row"><span className={`tiny-status ${contact.identity_verified_at?'ok':'pending'}`}>{contact.identity_verified_at?'Identidad confirmada':'Identidad pendiente'}</span><span className={`tiny-status ${contact.consent_verified_at?'ok':'pending'}`}>{contact.consent_verified_at?'Formulario registrado':'Formulario pendiente'}</span></div>}
+        {contact&&<div className="verification-row"><span className={`tiny-status ${contact.identity_verified_at?'ok':'pending'}`}>{contact.identity_verified_at?'Identidad confirmada':'Identidad pendiente'}</span><span className={`tiny-status ${contact.consent_verified_at&&contact.consent_form_date?'ok':'pending'}`}>{contact.consent_verified_at&&contact.consent_form_date?'Formulario registrado':'Formulario pendiente'}</span>{v2ResultsEnabled&&<span className={`tiny-status ${contact.email?'ok':'pending'}`}>{contact.email?'Correo confirmado':'Correo pendiente'}</span>}</div>}
         <form className="stack gap-md upload-form" onSubmit={upload}>
           <label>PDF protegido<input id="result-file" type="file" accept="application/pdf,.pdf" onChange={e=>setFile(e.target.files?.[0]||null)} disabled={!contactId} /></label>
           <label className="checkline"><input type="checkbox" checked={protectedConfirmed} onChange={e=>setProtectedConfirmed(e.target.checked)} /> Confirmo que SAINSA ya protegió este PDF con contraseña.</label>
@@ -81,7 +84,9 @@ export default function Results({api}:{api:Api}) {
         <div className="panel-heading"><div><p className="eyebrow">Aviso de disponibilidad</p><h2>Documentos del envío</h2></div><span className="count">{chosen.length}</span></div>
         {!contactId?<p className="muted">Selecciona un paciente para ver sus PDF.</p>:<>
           <div className="file-list">{files.map(item=><div className="file-row" key={item.id}><label className="checkline"><input type="checkbox" checked={chosen.includes(item.id)} onChange={e=>setChosen(e.target.checked?[...chosen,item.id]:chosen.filter(id=>id!==item.id))} /><span><strong>{item.original_name}</strong><small>{(item.bytes/1024).toFixed(0)} KB · {new Date(item.created_at).toLocaleDateString('es-CO')}</small></span></label><button className="text-button" onClick={()=>openFile(item.id)}>Abrir</button></div>)}{!files.length&&<p className="muted">Aún no hay PDF para este paciente.</p>}</div>
-          <button className="secondary" disabled={!contact?.identity_verified_at||!contact.consent_verified_at||chosen.length===0||busy} onClick={createNotice}>Crear aviso con {chosen.length} PDF</button>
+          <button className="secondary" disabled={!contact?.identity_verified_at||!contact.consent_verified_at||
+            (v2ResultsEnabled&&(!contact.email||!contact.consent_form_date))||chosen.length===0||busy}
+            onClick={createNotice}>Crear aviso con {chosen.length} PDF</button>
           <p className="field-note">El aviso no contiene datos clínicos. El sistema registra quién lo preparó y cuándo se entregó cada archivo.</p>
         </>}
       </section>
