@@ -12,12 +12,14 @@ query() { docker exec "$db" psql -U sainsa_validation -d sainsa_v2_validation \
   -t -A -v ON_ERROR_STOP=1 -c "$1"; }
 
 pending="$(query "SELECT count(*) FROM integration_outbox
-  WHERE consumer_version=2 AND (status='pending' OR
+  WHERE consumer_version=2 AND attempts<5 AND available_at<=now()
+    AND (status='pending' OR (status='failed' AND kind NOT LIKE 'whatsapp.%') OR
     (status='processing' AND kind NOT LIKE 'whatsapp.%' AND locked_until<now()));")"
 target="$(query "SELECT count(*) FROM integration_outbox o
   JOIN appointments a ON a.id::text=o.payload->>'appointmentId'
   JOIN contacts c ON c.id=a.contact_id
-  WHERE o.consumer_version=2 AND (o.status='pending' OR
+  WHERE o.consumer_version=2 AND o.attempts<5 AND o.available_at<=now()
+    AND (o.status IN ('pending','failed') OR
     (o.status='processing' AND o.locked_until<now()))
     AND o.kind='calendar.upsert' AND a.status='confirmed'
     AND c.phone_e164='$phone';")"
