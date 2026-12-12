@@ -67,21 +67,37 @@ if [[ "$kind" == synthetic-message ]]; then args+=("$message"); fi
   n8n /probe.mjs "${args[@]}" "/probes/probe-$kind.json" "$probe_id"
 chown 1000:1000 "$probe_file"
 if [[ "$kind" == synthetic-greeting || "$kind" == synthetic-live-greeting || "$kind" == synthetic-message ]]; then
-  orchestrator_id="$(python3 - "$backup_file" <<'PY'
+  mapfile -t publish_ids < <(python3 - "$backup_file" "$kind" <<'PY'
 import json,re,sys
 flows=json.load(open(sys.argv[1],encoding='utf-8'))
-matches=[w for w in flows if w.get('name')=='SAINSA | AI Orchestrator & Conversation State | V2']
-if len(matches)!=1 or not re.fullmatch(r'[A-Za-z0-9_-]+',str(matches[0].get('id',''))):
-    raise SystemExit('WF-02 missing from isolated backup')
-print(matches[0]['id'])
+names=['SAINSA | AI Orchestrator & Conversation State | V2']
+if sys.argv[2]=='synthetic-message':
+    names += [
+      'SAINSA | FAQ & Knowledge Retrieval | V2',
+      'SAINSA | Exams Packages & Quotes | V2',
+      'SAINSA | On-site Appointments | V2',
+      'SAINSA | Home Appointments | V2',
+      'SAINSA | Appointment Management | V2',
+    ]
+for name in names:
+    matches=[w for w in flows if w.get('name')==name]
+    if len(matches)!=1 or not re.fullmatch(r'[A-Za-z0-9_-]+',str(matches[0].get('id',''))):
+        raise SystemExit(f'Workflow missing from isolated backup: {name}')
+    print(matches[0]['id'])
 PY
-)"
+  )
+  if [[ ${#publish_ids[@]} -lt 1 ]]; then
+    printf 'No isolated workflows selected for temporary publication\n' >&2
+    exit 1
+  fi
 fi
 "${compose[@]}" run --rm --no-deps \
   -v "$repo_dir/.data:/probes:ro" \
   n8n import:workflow --input "/probes/probe-$kind.json"
 if [[ "$kind" == synthetic-greeting || "$kind" == synthetic-live-greeting || "$kind" == synthetic-message ]]; then
-  "${compose[@]}" run --rm --no-deps n8n publish:workflow --id="$orchestrator_id"
+  for flow_id in "${publish_ids[@]}"; do
+    "${compose[@]}" run --rm --no-deps n8n publish:workflow --id="$flow_id"
+  done
 fi
 "${compose[@]}" run --rm --no-deps \
   n8n execute --id="$probe_id" --rawOutput

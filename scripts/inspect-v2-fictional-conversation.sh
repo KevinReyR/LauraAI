@@ -7,7 +7,8 @@ psql=(docker exec "$db" psql -U sainsa_validation -d sainsa_v2_validation
   -v ON_ERROR_STOP=1 -P pager=off)
 
 "${psql[@]}" -c "
-  SELECT m.direction,m.body,m.processing_status
+  SELECT m.direction,m.body,m.processing_status,m.processing_attempts,
+    left(coalesce(m.processing_error,''),120) AS processing_error
   FROM messages m JOIN conversations v ON v.id=m.conversation_id
     JOIN contacts c ON c.id=v.contact_id
   WHERE c.phone_e164='$phone' AND m.consumer_version=2
