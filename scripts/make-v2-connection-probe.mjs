@@ -1,18 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 
-const [kind, credentialId, third, fourth, fifth] = process.argv.slice(2);
-const requiresRecipient = kind === 'whatsapp' || kind === 'synthetic-live-greeting';
+const [kind, credentialId, third, fourth, fifth, sixth] = process.argv.slice(2);
+const requiresRecipient = kind === 'whatsapp' || kind === 'synthetic-live-greeting' || kind === 'synthetic-message';
+const requiresMessage = kind === 'synthetic-message';
 const recipient = requiresRecipient ? third : undefined;
-const outputPath = requiresRecipient ? fourth : third;
-const workflowId = requiresRecipient ? fifth : fourth;
-if (!['openai', 'calendar-onsite', 'calendar-home', 'whatsapp', 'synthetic-greeting', 'synthetic-live-greeting'].includes(kind) ||
+const message = requiresMessage ? fourth : undefined;
+const outputPath = requiresMessage ? fifth : requiresRecipient ? fourth : third;
+const workflowId = requiresMessage ? sixth : requiresRecipient ? fifth : fourth;
+if (!['openai', 'calendar-onsite', 'calendar-home', 'whatsapp', 'synthetic-greeting', 'synthetic-live-greeting', 'synthetic-message'].includes(kind) ||
     !/^[A-Za-z0-9_-]+$/.test(credentialId ?? '') || !outputPath ||
     !/^[A-Za-z0-9_-]+$/.test(workflowId ?? '')) {
-  throw new Error('Usage: node make-v2-connection-probe.mjs KIND CREDENTIAL_ID [TEST_RECIPIENT] OUTPUT_PATH WORKFLOW_ID');
+  throw new Error('Usage: node make-v2-connection-probe.mjs KIND CREDENTIAL_ID [TEST_RECIPIENT] [TEST_MESSAGE] OUTPUT_PATH WORKFLOW_ID');
 }
 if (requiresRecipient && !/^\+?[0-9]{10,15}$/.test(recipient ?? '')) {
   throw new Error('Probe requires a test recipient');
+}
+if (requiresMessage && (typeof message !== 'string' || message.length < 1 || message.length > 500)) {
+  throw new Error('Probe requires a test message of at most 500 characters');
 }
 
 const onsite = '73b6dd92334b25014358b8646d234f46865d5e1593ff7a3ef693650bd100c820@group.calendar.google.com';
@@ -77,7 +82,7 @@ if (kind === 'openai') {
       id: credentialId, name: 'Google Calendar account'
     }}
   }, 'Create Fictitious Event');
-} else if (kind === 'synthetic-greeting' || kind === 'synthetic-live-greeting') {
+} else if (kind === 'synthetic-greeting' || kind === 'synthetic-live-greeting' || kind === 'synthetic-message') {
   append({
     id: randomUUID(), name: 'Register Fictitious Greeting',
     type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2,
@@ -91,7 +96,7 @@ if (kind === 'openai') {
       sendBody: true, specifyBody: 'json',
       jsonBody: JSON.stringify({events: [{eventType: 'message',
         externalId: randomUUID(), phone: recipient ?? '+573110000001',
-        messageType: 'text', body: 'Hola'}]}),
+        messageType: 'text', body: message ?? 'Hola'}]}),
       options: {}
     }
   }, trigger.name);

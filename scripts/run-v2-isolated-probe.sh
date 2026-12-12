@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -lt 2 || $# -gt 3 ]]; then
-  printf 'usage: %s KIND CREDENTIAL_ID [TEST_RECIPIENT]\n' "$0" >&2
+if [[ $# -lt 2 || $# -gt 4 ]]; then
+  printf 'usage: %s KIND CREDENTIAL_ID [TEST_RECIPIENT] [TEST_MESSAGE]\n' "$0" >&2
   exit 2
 fi
 kind="$1"
 credential_id="$2"
 recipient="${3:-}"
+message="${4:-}"
 case "$kind" in
-  openai|calendar-onsite|calendar-home|synthetic-greeting) test -z "$recipient" ;;
-  whatsapp|synthetic-live-greeting) test -n "$recipient" ;;
+  openai|calendar-onsite|calendar-home|synthetic-greeting) test -z "$recipient" && test -z "$message" ;;
+  whatsapp|synthetic-live-greeting) test -n "$recipient" && test -z "$message" ;;
+  synthetic-message) test -n "$recipient" && test -n "$message" ;;
   *) printf 'unknown probe kind\n' >&2; exit 2 ;;
 esac
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -57,13 +59,14 @@ PY
 
 "${compose[@]}" stop n8n
 args=("$kind" "$credential_id")
-if [[ "$kind" == whatsapp || "$kind" == synthetic-live-greeting ]]; then args+=("$recipient"); fi
+if [[ "$kind" == whatsapp || "$kind" == synthetic-live-greeting || "$kind" == synthetic-message ]]; then args+=("$recipient"); fi
+if [[ "$kind" == synthetic-message ]]; then args+=("$message"); fi
 "${compose[@]}" run --rm --no-deps --user 0 --entrypoint node \
   -v "$repo_dir/scripts/make-v2-connection-probe.mjs:/probe.mjs:ro" \
   -v "$repo_dir/.data:/probes" \
   n8n /probe.mjs "${args[@]}" "/probes/probe-$kind.json" "$probe_id"
 chown 1000:1000 "$probe_file"
-if [[ "$kind" == synthetic-greeting || "$kind" == synthetic-live-greeting ]]; then
+if [[ "$kind" == synthetic-greeting || "$kind" == synthetic-live-greeting || "$kind" == synthetic-message ]]; then
   orchestrator_id="$(python3 - "$backup_file" <<'PY'
 import json,re,sys
 flows=json.load(open(sys.argv[1],encoding='utf-8'))
