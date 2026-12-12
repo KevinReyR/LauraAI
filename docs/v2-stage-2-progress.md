@@ -1,6 +1,6 @@
 # SAINSA IPS V2: estado verificable de la etapa 2
 
-**Corte:** 12 de diciembre de 2026. Rama `codex/sainsa-v2`. La API, las migraciones y 12 flujos V2 están desplegados en producción técnica; los flujos de resultados y recordatorios permanecen inactivos. El PR sigue en borrador mientras se verifica la entrega real por WhatsApp y la publicación del panel. Véase [el corte de producción](v2-production-cutover.md).
+**Corte:** 12 de diciembre de 2026. La API, las migraciones, el panel Netlify y 12 flujos V2 están desplegados en producción técnica; los flujos de resultados y recordatorios permanecen inactivos. El PR V2 se integró en `main`. Falta verificar la entrega real por WhatsApp. Véase [el corte de producción](v2-production-cutover.md).
 
 ## Implementado en la rama
 
