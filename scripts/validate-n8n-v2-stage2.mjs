@@ -17,6 +17,8 @@ for(const file of files){
     for(const value of [item.parameters.url,item.parameters.jsonBody,item.parameters.workflowId?.value])
       if(typeof value==='string'&&value.startsWith('={{ ')){
         assert.ok(value.endsWith(' }}'),`unclosed expression in ${item.name}`);
+        assert.ok(!value.slice(4,-3).includes('}}'),
+          `nested expression terminator in ${item.name}`);
         new Script(`(${value.slice(4,-3)})`,{filename:item.name});
       }
     if(item.type==='n8n-nodes-base.whatsApp')

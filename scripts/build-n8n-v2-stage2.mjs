@@ -145,7 +145,7 @@ await save('wf-02-ai-orchestrator.json','AI Orchestrator & Conversation State',[
   });`),
   code('Ready for Reply',1520,160,`return $input.all();`),
   api('AI Guided Reply Transaction','POST',`'messages/' + $json.id + '/respond'`,1740,160,
-    '({claimToken:$json.processing_token,ai:$json.ai,context:$json.context||{}})')
+    '({claimToken:$json.processing_token,ai:$json.ai,context:$json.context||null})')
 ],{...connections('Orchestrator Input','Claim Incoming Messages','Each Incoming Message'),
   ...connections('Quick Response Only','Quick Reply Transaction'),
   ...connections('Needs Intent Model','Classify V2 Intent','Validated Intent Hint'),

@@ -478,7 +478,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({claimToken:$json.processing_token,ai:$json.ai,context:$json.context||{}})) }}",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$json.processing_token,ai:$json.ai,context:$json.context||null})) }}",
         "options": {}
       }
     }
