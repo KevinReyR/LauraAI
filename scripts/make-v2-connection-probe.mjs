@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 
-const [kind, credentialId, third, fourth] = process.argv.slice(2);
+const [kind, credentialId, third, fourth, fifth] = process.argv.slice(2);
 const recipient = kind === 'whatsapp' ? third : undefined;
 const outputPath = kind === 'whatsapp' ? fourth : third;
+const workflowId = kind === 'whatsapp' ? fifth : fourth;
 if (!['openai', 'calendar-onsite', 'calendar-home', 'whatsapp'].includes(kind) ||
-    !/^[A-Za-z0-9_-]+$/.test(credentialId ?? '') || !outputPath) {
-  throw new Error('Usage: node make-v2-connection-probe.mjs KIND CREDENTIAL_ID [TEST_RECIPIENT] OUTPUT_PATH');
+    !/^[A-Za-z0-9_-]+$/.test(credentialId ?? '') || !outputPath ||
+    !/^[A-Za-z0-9_-]+$/.test(workflowId ?? '')) {
+  throw new Error('Usage: node make-v2-connection-probe.mjs KIND CREDENTIAL_ID [TEST_RECIPIENT] OUTPUT_PATH WORKFLOW_ID');
 }
 if (kind === 'whatsapp' && !/^\+?[0-9]{10,15}$/.test(recipient ?? '')) {
   throw new Error('WhatsApp probe requires a test recipient');
@@ -20,7 +22,7 @@ const trigger = {
   typeVersion: 1, position: [0, 0], parameters: {}
 };
 const workflow = {
-  name: `SAINSA V2 isolated probe: ${kind}`, active: false,
+  id: workflowId, name: `SAINSA V2 isolated probe: ${kind}`, active: false,
   nodes: [trigger], connections: {}, settings: {}
 };
 function append(node, previous) {
