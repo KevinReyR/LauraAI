@@ -1,6 +1,6 @@
 # Matriz de aceptación V2
 
-**Corte:** 11 de diciembre de 2026. «Local» significa probado con PostgreSQL desechable, datos ficticios o nodos Code simulados; no equivale a prueba en Meta, Google Calendar, OpenAI ni n8n conectado. «Parcial» indica contrato o caso relacionado probado, pero falta un extremo del escenario. La etapa 2 permanece abierta mientras existan pendientes.
+**Corte:** 11 de diciembre de 2026. «Local» significa probado con PostgreSQL desechable, datos ficticios o nodos Code simulados. «Parcial» indica contrato o caso relacionado probado, pero falta un extremo del escenario. Se añadieron pruebas aisladas de conexión a OpenAI, Meta saliente y ambos calendarios de Google; ninguna prueba de conexión sustituye la ejecución integral del escenario. La etapa 2 permanece abierta mientras existan pendientes.
 
 | N.º | Escenario de la especificación | Estado | Evidencia o pendiente |
 | ---: | --- | --- | --- |
@@ -34,7 +34,7 @@
 | 28 | Falla de OpenAI | Parcial | Clasificador tiene salida de continuidad; falta ejecutar fallo real de nodo. |
 | 29 | Falla del RAG | Parcial | Sin evidencia aprobada se escala; falta fallo conectado de embeddings. |
 | 30 | Falla de WhatsApp | Parcial | Fallo simulado queda sin reintento automático; falta error real controlado de Meta. |
-| 31 | Falla de Calendar | Parcial | Fallo simulado marca la cita y programa reintento; falta Google Calendar de prueba. |
+| 31 | Falla de Calendar | Parcial | Fallo simulado marca la cita y programa reintento. Ambos calendarios de prueba pasaron creación y eliminación conectadas; falta provocar y conciliar un fallo real controlado. |
 | 32 | Falla en transferencia humana | Parcial | Transacción backend; falta fallo conectado de n8n. |
 | 33 | 100 recordatorios | Local | 100 eventos en lote sin duplicados. |
 | 34 | Recuperar evento abandonado | Local | Token vencido y nuevo reclamo en etapa 1. |
@@ -47,4 +47,4 @@
 | 41 | Reindexación fallida | Local | Versión previa permanece activa tras rechazo de versión. |
 | 42 | Cambio de cita con eventos pendientes | Parcial | Versionado y operación obsoleta implementados; falta Calendar conectado. |
 
-**Pendientes transversales:** prueba conectada y controlada de los 14 workflows; plantillas aprobadas de Meta; tarifas, zonas, protocolos y retención aprobados por SAINSA. La visita compartida, el reparto en centavos, la asignación logística y el cambio de exámenes de una cita individual pasaron pruebas locales, pero falta su prueba conectada y recorrido conversacional completo. Ningún registro de esta matriz representa autorización para enviar resultados o activar recordatorios.
+**Pendientes transversales:** prueba conectada y controlada de los 14 workflows, incluido webhook entrante y recorridos de cita; plantillas aprobadas de Meta; tarifas, zonas, protocolos y retención aprobados por SAINSA. La visita compartida, el reparto en centavos, la asignación logística y el cambio de exámenes de una cita individual pasaron pruebas locales, pero falta su prueba conectada y recorrido conversacional completo. Ningún registro de esta matriz representa autorización para enviar resultados o activar recordatorios.
