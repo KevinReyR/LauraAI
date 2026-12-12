@@ -5,7 +5,11 @@ repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 test -f "$repo_dir/.env.v2-validation"
 db=sainsa-v2-validation-db-1
 n8n=sainsa-v2-validation-n8n-1
-phone='+573110000002'
+phone="${1:-+573110000002}"
+if [[ ! "$phone" =~ ^\+57311000000[12]$ ]]; then
+  printf 'Only fictitious validation numbers may be dispatched\n' >&2
+  exit 2
+fi
 compose=(docker compose --env-file "$repo_dir/.env.v2-validation" \
   -f "$repo_dir/deploy/compose.v2-validation.yaml")
 query() { docker exec "$db" psql -U sainsa_validation -d sainsa_v2_validation \
