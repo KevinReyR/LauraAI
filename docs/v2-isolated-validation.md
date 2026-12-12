@@ -1,5 +1,9 @@
 # Entorno aislado de validación V2
 
+## Recordatorios de cita — 12 de diciembre de 2026
+
+Se aplicó `008_v2_appointment_reminders.sql` a la base aislada. Las políticas `advance` (24 horas) y `near` (2 horas) contienen el texto de la plantilla; las tres políticas siguen deshabilitadas y no hay eventos de recordatorio pendientes. La API aislada respondió en `/api/health`; WF-11 aislado se actualizó con fecha, hora y modalidad en el cuerpo de la plantilla, y los 14 flujos permanecen inactivos. Las pruebas locales pasaron con 100 recordatorios deduplicados y autorización revocada al deshabilitar una política. Falta enviar la plantilla por WhatsApp cuando Meta la apruebe.
+
 Este entorno usa el mismo VPS, pero crea un proyecto Docker independiente: PostgreSQL, Redis, API y n8n con volúmenes propios. API y n8n solo escuchan en `127.0.0.1` del VPS (`3001` y `5679`). No tienen rutas Traefik ni publican webhooks. Los flujos V1 publicados y sus datos permanecen en sus contenedores actuales.
 
 ## Preparación
