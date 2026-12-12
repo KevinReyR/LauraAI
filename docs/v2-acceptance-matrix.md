@@ -5,7 +5,7 @@
 | N.º | Escenario de la especificación | Estado | Evidencia o pendiente |
 | ---: | --- | --- | --- |
 | 1 | Saludo | Conectado | El 12 de diciembre un «Hola» real entró por WF-01, pasó por API/WF-02/WF-11 y el usuario confirmó la respuesta recibida en WhatsApp. |
-| 2 | Consulta de un examen | Local | Catálogo y respuesta exacta en pruebas V2. |
+| 2 | Consulta de un examen | Parcial conectado | Una pregunta real por el precio del hemograma entró y recibió respuesta `delivered` tras corregir el flujo; se trasladó a Recepción sin inventar una tarifa. El catálogo V2 de producción aún no tiene exámenes ni paquetes y sus precios requieren aprobación. |
 | 3 | Múltiples exámenes | Local | Tres ítems en cotización y total exacto. |
 | 4 | Error ortográfico | Local | `tests/v2-foundation.ts`: búsqueda tolerante. |
 | 5 | Examen ambiguo | Local | La conversación presenta opciones y no crea cotización prematura. |

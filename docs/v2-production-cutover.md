@@ -16,6 +16,12 @@
 
 ## Evidencia y respaldo
 
+### Incidente de consulta de precio — 12 de diciembre de 2026
+
+El mensaje «Quisiera hacerme un hemograma, que precio tiene?» entró a las 4:20 p. m. de Bogotá y quedó en `processing`. La ejecución de WF-02 terminó en `AI Guided Reply Transaction` con `invalid syntax`: el generador había producido un cierre `}}` dentro de una expresión n8n. Tras corregirlo, se recuperó ese mensaje sin respuesta previa ni duplicado. La clasificación lo había enviado a FAQ, donde no encontró una respuesta aprobada y activó la intervención humana. WF-11 tenía además un error de asociación de elementos al reclamar varios eventos: intentó completar el evento de aviso interno en lugar de la respuesta pausada y recibió HTTP 409.
+
+Se corrigieron la expresión, el enrutamiento directo de consultas explícitas de precio, la asociación por índice de los eventos y la autorización del aviso de traslado a Recepción. La API y WF-02/WF-11 se actualizaron; el evento retenido se recuperó con una respuesta sin tarifa no validada. PostgreSQL registra esa salida como `done` y `delivered`. La conversación permanece en modo humano para seguimiento por Recepción. El catálogo exacto V2 contiene **0 exámenes y 0 paquetes**; los 21 servicios heredados están marcados como prueba, por lo que aún falta cargarlos y aprobar tarifas antes de responder un precio automáticamente. Las dos respuestas ficticias creadas en la validación aislada se retiraron sin envío; los 14 flujos aislados quedaron inactivos.
+
 Las pruebas aisladas conectadas cubrieron reserva en sede, domicilio, reprogramación domiciliaria, cancelación y sincronización con ambos calendarios. Las respuestas a números ficticios se retiraron de la cola y los 14 flujos del n8n aislado quedaron inactivos. La migración de una copia de la base V1 pasó antes del corte.
 
 En el VPS, `/opt/sainsa-v2-backups/20261212-precutover` contiene un `pg_dump` de la base V1, archivos previos de la API, configuración de n8n y exportaciones de sus flujos y credenciales cifradas. El directorio y sus archivos se restringieron a `root` (`700`/`600`). No copiar estos respaldos al repositorio.
