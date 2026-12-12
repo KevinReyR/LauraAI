@@ -13,9 +13,11 @@ Los 14 JSON de `workflows/v2/` están montados en n8n como `/validation-workflow
 - OpenAI: ejecución CLI del probe temporal con `OpenAi account`; respuesta recibida sin error de nodo.
 - Calendar sede y domicilios: `Google Calendar account` creó un evento ficticio en cada ID de calendario y el nodo siguiente lo eliminó; ambas ejecuciones terminaron en `Delete Fictitious Event` con `success: true`.
 - WhatsApp saliente: `WhatsApp account` envió un texto técnico al número de pruebas previamente usado; Meta devolvió un ID `wamid`. La aceptación de Meta no demuestra entrega al teléfono.
+- Saludo y despacho V2: un evento sintético `Hola` pasó por `/api/integration/v2/inbound` y WF-02. PostgreSQL registró el mensaje como `processed` y un solo evento `whatsapp.assistant.reply` con el saludo aprobado, sin prefijo de piloto. Una segunda prueba usó el número de pruebas terminado en 8566; WF-11 reclamó el único evento pendiente, lo autorizó y lo envió con `WhatsApp account`. Meta devolvió `wamid` y el evento quedó `done`. La entrada fue sintética; la entrega en el teléfono y el webhook entrante real siguen pendientes.
 - Cada probe sustituyó temporalmente el ID de WF-14 mientras n8n estaba detenido; se restauraron los 14 flujos y se reinició el n8n aislado. Un error inicial de permisos impidió la primera restauración automática; se restauró manualmente, se verificaron 14 flujos inactivos y se corrigió el script para las siguientes ejecuciones.
+- La ejecución CLI de un subflujo inactivo falló; `run-v2-isolated-probe.sh` publica WF-02 temporalmente solo en el n8n aislado y restaura el respaldo. WF-11, cuyo disparador es programado, se ejecutó con un disparador manual temporal y luego se restauró el JSON original. Después de las pruebas se verificaron 14 flujos inactivos y ninguna salida V2 pendiente. Dos saludos ficticios de intentos previos se retiraron de la cola sin enviarlos.
 
-Las credenciales conectadas por sí solas no validan el webhook entrante, la conversación, la reserva, la reprogramación, el despachador ni la sincronización integral. Los flujos permanecen inactivos y no se ha publicado una ruta de entrada para el entorno aislado.
+Las credenciales y el saludo sintético no validan el webhook entrante real, la reserva, la reprogramación ni la sincronización integral. Los flujos permanecen inactivos y no se ha publicado una ruta de entrada para el entorno aislado.
 
 ## Pruebas por niveles
 

@@ -4,7 +4,7 @@
 
 | N.º | Escenario de la especificación | Estado | Evidencia o pendiente |
 | ---: | --- | --- | --- |
-| 1 | Saludo | Local | `tests/v2-stage2.ts`: saludo cálido sin prefijo. |
+| 1 | Saludo | Parcial conectado | Saludo sintético registrado por la API, procesado por WF-02 y despachado por WF-11. Meta aceptó la respuesta (`wamid`); faltan entrega confirmada y entrada real por webhook. |
 | 2 | Consulta de un examen | Local | Catálogo y respuesta exacta en pruebas V2. |
 | 3 | Múltiples exámenes | Local | Tres ítems en cotización y total exacto. |
 | 4 | Error ortográfico | Local | `tests/v2-foundation.ts`: búsqueda tolerante. |
