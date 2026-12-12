@@ -41,6 +41,7 @@ trap restore EXIT
 docker exec sainsa-v2-validation-n8n-1 n8n export:workflow --all --output=/tmp/v2-probe-backup.json
 docker cp "sainsa-v2-validation-n8n-1:/tmp/v2-probe-backup.json" "$backup_file" >/dev/null
 docker exec -u 0 sainsa-v2-validation-n8n-1 rm -f /tmp/v2-probe-backup.json
+chown 1000:1000 "$backup_file"
 chmod 600 "$backup_file"
 probe_id="$(python3 - "$backup_file" <<'PY'
 import json,re,sys
