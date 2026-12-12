@@ -12,6 +12,9 @@ for(const file of files){
     assert.ok(!names.has(node.name),`duplicate node: ${node.name}`);
     names.add(node.name);
     assert.match(node.id,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
+    if(node.type==='n8n-nodes-base.whatsAppTrigger')
+      assert.match(node.webhookId,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/,
+        'WhatsApp trigger requires a stable webhookId for Meta verification');
     if(node.type==='n8n-nodes-base.code')
       new Script('(async function(){'+node.parameters.jsCode+'\n})',{filename:node.name});
     for(const value of [node.parameters.url,node.parameters.jsonBody]){

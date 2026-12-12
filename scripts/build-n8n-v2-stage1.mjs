@@ -38,7 +38,8 @@ async function save(filename,name,nodes,connections){
 await save('wf-01-whatsapp-gateway.json','SAINSA | WhatsApp Gateway | V2',[
   node('V2 WhatsApp Trigger','n8n-nodes-base.whatsAppTrigger',1,[-800,0],{
     updates:['messages'],options:{messageStatusUpdates:['sent','delivered','read','failed']}
-  },{credentials:{whatsAppTriggerApi:{id:'SELECT_IN_N8N',name:'WhatsApp OAuth account 2'}}}),
+  },{webhookId:id('V2 WhatsApp Trigger Webhook'),
+    credentials:{whatsAppTriggerApi:{id:'SELECT_IN_N8N',name:'WhatsApp OAuth account 2'}}}),
   code('Normalize Individual Events',[-560,0],`
 const output=[];
 for(const item of $input.all()) {

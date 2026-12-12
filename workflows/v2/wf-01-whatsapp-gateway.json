@@ -24,6 +24,7 @@
           ]
         }
       },
+      "webhookId": "c89ae438-21d7-4676-ac6f-7599cd0fdd38",
       "credentials": {
         "whatsAppTriggerApi": {
           "id": "SELECT_IN_N8N",
