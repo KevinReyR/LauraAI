@@ -300,18 +300,24 @@ return $input.all().map((item,index)=>{
       description:expr('$json.description'),location:expr('$json.location')}},-80,-320),
   node('Switch Create Outcome','n8n-nodes-base.switch',3.3,80,-320,
     {mode:'expression',numberOutputs:2,
-      output:expr("/409|already exists|duplicate/i.test(String($json.error?.message||'')) ? 1 : 0")}),
+      output:expr('$json.error ? 1 : 0')}),
   calendar('Create Moved Event',{operation:'create',start:expr('$json.startsAt'),end:expr('$json.endsAt'),
     additionalFields:{id:expr('$json.eventId'),summary:expr('$json.summary'),
       description:expr('$json.description'),location:expr('$json.location')}},-80,-560),
   node('Switch Move Outcome','n8n-nodes-base.switch',3.3,80,-560,
     {mode:'expression',numberOutputs:2,
-      output:expr("$json.error && !/409|already exists|duplicate/i.test(String($json.error?.message||'')) ? 1 : 0")}),
-  code('Moved Event Created Or Exists',160,-560,`return $input.all().filter(item=>!item.json.error||
-    /409|already exists|duplicate/i.test(String(item.json.error?.message||'')))
+      output:expr('$json.error ? 1 : 0')}),
+  code('Move Recovery Context',160,-700,`return $input.all().filter(item=>item.json.error)
     .map(()=>({json:$('Calendar Context').item.json}));`),
-  code('Move Creation Failed',160,-700,`return $input.all().filter(item=>item.json.error&&
-    !/409|already exists|duplicate/i.test(String(item.json.error?.message||'')))
+  calendar('Update Moved Event',{operation:'update',eventId:expr('$json.eventId'),
+    updateFields:{start:expr('$json.startsAt'),end:expr('$json.endsAt'),
+      summary:expr('$json.summary'),description:expr('$json.description'),
+      location:expr('$json.location')}},380,-700),
+  node('Switch Move Recovery Outcome','n8n-nodes-base.switch',3.3,600,-700,
+    {mode:'expression',numberOutputs:2,output:expr('$json.error ? 1 : 0')}),
+  code('Moved Event Created Or Exists',160,-560,`return $input.all().filter(item=>!item.json.error)
+    .map(()=>({json:$('Calendar Context').item.json}));`),
+  code('Move Creation Failed',760,-700,`return $input.all().filter(item=>item.json.error)
     .map(()=>({json:{success:false,error:'CALENDAR_MOVE_CREATE_FAILED'}}));`),
   node('Delete Old Calendar Event','n8n-nodes-base.googleCalendar',1.3,380,-560,{
     resource:'event',calendar:{mode:'id',value:expr("$('Calendar Context').item.json.previousCalendarId")},
@@ -321,7 +327,7 @@ return $input.all().map((item,index)=>{
   code('Move Result',600,-560,`return $input.all().map(item=>({json:{success:!item.json.error||
     /404|not found/i.test(String(item.json.error?.message||'')),
     externalId:$('Calendar Context').item.json.eventId,error:item.json.error?'CALENDAR_MOVE_DELETE_FAILED':null}}));`),
-  code('Create Conflict Only',160,-420,`return $input.all().filter(item=>/409|already exists|duplicate/i.test(String(item.json.error?.message||'')))
+  code('Create Recovery Context',160,-420,`return $input.all().filter(item=>item.json.error)
     .map(()=>({json:$('Calendar Context').item.json}));`),
   calendar('Update Calendar Event',{operation:'update',eventId:expr('$json.eventId'),
     updateFields:{start:expr('$json.startsAt'),end:expr('$json.endsAt'),
@@ -332,7 +338,7 @@ return $input.all().map((item,index)=>{
     operation:'delete',eventId:expr('$json.eventId')},
     {credentials:{googleCalendarOAuth2Api:{id:'SELECT_IN_N8N',name:'Google Calendar account'}},
       onError:'continueRegularOutput'}),
-  code('Create Result',160,-320,`return $input.all().filter(item=>!/409|already exists|duplicate/i.test(String(item.json.error?.message||'')))
+  code('Create Result',160,-320,`return $input.all().filter(item=>!item.json.error)
     .map(item=>({json:{success:!item.json.error,
     externalId:item.json.id||$('Calendar Context').item.json.eventId,errorCode:item.json.error?'CALENDAR_FAILED':null}}));`),
   code('Update Result',160,-120,`return $input.all().map(item=>({json:{success:!item.json.error,
@@ -351,6 +357,12 @@ branch(calLinks,'Calendar Move Only','Create Moved Event');
 branch(calLinks,'Create Moved Event','Switch Move Outcome');
 calLinks['Switch Move Outcome']={main:[
   [{node:'Moved Event Created Or Exists',type:'main',index:0}],
+  [{node:'Move Recovery Context',type:'main',index:0}]
+]};
+branch(calLinks,'Move Recovery Context','Update Moved Event');
+branch(calLinks,'Update Moved Event','Switch Move Recovery Outcome');
+calLinks['Switch Move Recovery Outcome']={main:[
+  [{node:'Moved Event Created Or Exists',type:'main',index:0}],
   [{node:'Move Creation Failed',type:'main',index:0}]
 ]};
 branch(calLinks,'Moved Event Created Or Exists','Delete Old Calendar Event');
@@ -358,9 +370,9 @@ branch(calLinks,'Delete Old Calendar Event','Move Result');
 branch(calLinks,'Calendar Create Only','Create Calendar Event');branch(calLinks,'Create Calendar Event','Switch Create Outcome');
 calLinks['Switch Create Outcome']={main:[
   [{node:'Create Result',type:'main',index:0}],
-  [{node:'Create Conflict Only',type:'main',index:0}]
+  [{node:'Create Recovery Context',type:'main',index:0}]
 ]};
-branch(calLinks,'Create Conflict Only','Update Calendar Event');
+branch(calLinks,'Create Recovery Context','Update Calendar Event');
 branch(calLinks,'Calendar Update Only','Update Calendar Event');branch(calLinks,'Update Calendar Event','Update Result');
 branch(calLinks,'Calendar Delete Only','Delete Calendar Event');branch(calLinks,'Delete Calendar Event','Delete Result');
 for(const name of ['Create Result','Update Result','Move Result','Move Creation Failed','Delete Result','Calendar Already Deleted','Calendar Obsolete Event'])

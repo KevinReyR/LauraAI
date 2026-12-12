@@ -67,12 +67,18 @@ for(const [kind,status,previousCalendarId,calendarId,expected] of [
   assert.equal(routed[0].json.route,expected);
 }
 for(const [name,count] of [['Switch Calendar Action',6],['Switch Create Outcome',2],
-  ['Switch Move Outcome',2]]){
+  ['Switch Move Outcome',2],['Switch Move Recovery Outcome',2]]){
   const node=calendar.nodes.find(item=>item.name===name);
   assert.equal(node?.type,'n8n-nodes-base.switch');
   assert.equal(calendar.connections[name]?.main.length,count);
   assert.ok(calendar.connections[name].main.every(output=>output.length===1));
 }
+assert.equal(calendar.nodes.find(item=>item.name==='Switch Create Outcome')?.parameters.output,
+  '={{ $json.error ? 1 : 0 }}');
+assert.equal(calendar.connections['Create Recovery Context']?.main[0][0].node,
+  'Update Calendar Event');
+assert.equal(calendar.connections['Update Moved Event']?.main[0][0].node,
+  'Switch Move Recovery Outcome');
 const result=await run(calendar,'Calendar Sync Result',[{json:{success:true,externalId:'event-a'}},
   {json:{success:true,obsolete:true}},{json:{success:false,errorCode:'CALENDAR_FAILED'}}]);
 assert.equal(result[0].json.externalId,'event-a');
