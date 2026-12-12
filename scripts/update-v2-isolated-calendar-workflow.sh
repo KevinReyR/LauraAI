@@ -46,11 +46,20 @@ previous=matches[0]
 template['id']=previous['id']
 template['active']=False
 previous_nodes={node['name']:node for node in previous['nodes']}
+calendar_credentials={node.get('credentials',{}).get('googleCalendarOAuth2Api',{}).get('id')
+    for node in previous['nodes'] if node.get('type')=='n8n-nodes-base.googleCalendar'}
+calendar_credentials.discard(None)
+if len(calendar_credentials)!=1:
+    raise SystemExit('Expected exactly one existing Google Calendar credential')
+calendar_credential_id=next(iter(calendar_credentials))
 for node in template['nodes']:
     if 'credentials' not in node:
         continue
     prior=previous_nodes.get(node['name'],{})
     credentials=prior.get('credentials',{})
+    if not credentials and node.get('type')=='n8n-nodes-base.googleCalendar':
+        credentials={'googleCalendarOAuth2Api':{
+            'id':calendar_credential_id,'name':'Google Calendar account'}}
     if set(credentials)!=set(node['credentials']):
         raise SystemExit(f"Credential binding missing: {node['name']}")
     for value in credentials.values():
@@ -82,7 +91,8 @@ matches=[flow for flow in flows if flow.get('name')=='SAINSA | Google Calendar S
 if len(matches)!=1:
     raise SystemExit('Updated WF-12 missing')
 nodes={node['name']:node for node in matches[0]['nodes']}
-for name in ('Switch Calendar Action','Switch Create Outcome','Switch Move Outcome'):
+for name in ('Switch Calendar Action','Switch Create Outcome','Switch Move Outcome',
+             'Switch Move Recovery Outcome'):
     if nodes.get(name,{}).get('type')!='n8n-nodes-base.switch':
         raise SystemExit(f'Calendar route missing: {name}')
 for node in nodes.values():
