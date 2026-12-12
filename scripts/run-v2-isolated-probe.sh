@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -lt 2 || $# -gt 4 ]]; then
+if [[ $# -lt 2 ]]; then
   printf 'usage: %s KIND CREDENTIAL_ID [TEST_RECIPIENT] [TEST_MESSAGE]\n' "$0" >&2
   exit 2
 fi
 kind="$1"
 credential_id="$2"
 recipient="${3:-}"
-message="${4:-}"
+message="${*:4}"
 case "$kind" in
-  openai|calendar-onsite|calendar-home|synthetic-greeting) test -z "$recipient" && test -z "$message" ;;
-  whatsapp|synthetic-live-greeting) test -n "$recipient" && test -z "$message" ;;
-  synthetic-message) test -n "$recipient" && test -n "$message" ;;
+  openai|calendar-onsite|calendar-home|synthetic-greeting) test "$#" -eq 2 ;;
+  whatsapp|synthetic-live-greeting) test "$#" -eq 3 ;;
+  synthetic-message) test "$#" -ge 4 && test -n "$recipient" && test -n "$message" ;;
   *) printf 'unknown probe kind\n' >&2; exit 2 ;;
 esac
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
