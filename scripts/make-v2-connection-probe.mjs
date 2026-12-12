@@ -8,7 +8,7 @@ const recipient = requiresRecipient ? third : undefined;
 const message = requiresMessage ? fourth : undefined;
 const outputPath = requiresMessage ? fifth : requiresRecipient ? fourth : third;
 const workflowId = requiresMessage ? sixth : requiresRecipient ? fifth : fourth;
-if (!['openai', 'calendar-onsite', 'calendar-home', 'whatsapp', 'synthetic-greeting', 'synthetic-live-greeting', 'synthetic-message'].includes(kind) ||
+if (!['openai', 'calendar-onsite', 'calendar-home', 'calendar-onsite-id', 'whatsapp', 'synthetic-greeting', 'synthetic-live-greeting', 'synthetic-message'].includes(kind) ||
     !/^[A-Za-z0-9_-]+$/.test(credentialId ?? '') || !outputPath ||
     !/^[A-Za-z0-9_-]+$/.test(workflowId ?? '')) {
   throw new Error('Usage: node make-v2-connection-probe.mjs KIND CREDENTIAL_ID [TEST_RECIPIENT] [TEST_MESSAGE] OUTPUT_PATH WORKFLOW_ID');
@@ -22,7 +22,7 @@ if (requiresMessage && (typeof message !== 'string' || message.length < 1 || mes
 
 const onsite = '73b6dd92334b25014358b8646d234f46865d5e1593ff7a3ef693650bd100c820@group.calendar.google.com';
 const home = '8838229b1b3bef1ca1eee5ef3824839226e60df6fe07b19e2061be54fab7416c@group.calendar.google.com';
-const calendarId = kind === 'calendar-onsite' ? onsite : home;
+const calendarId = kind.startsWith('calendar-onsite') ? onsite : home;
 const trigger = {
   id: randomUUID(), name: 'Manual Test', type: 'n8n-nodes-base.manualTrigger',
   typeVersion: 1, position: [0, 0], parameters: {}
@@ -61,6 +61,7 @@ if (kind === 'openai') {
       start: '2027-01-15T09:00:00-05:00',
       end: '2027-01-15T09:15:00-05:00',
       additionalFields: {
+        ...(kind === 'calendar-onsite-id' ? {id: `sainsa${randomUUID().replaceAll('-', '')}`} : {}),
         summary: 'SAINSA V2 - PRUEBA FICTICIA TEMPORAL',
         description: 'Evento de validación técnica. Se elimina al terminar.'
       }
