@@ -22,11 +22,33 @@ if [[ "$pending" != 1 || "$target" != 1 ]]; then
   exit 1
 fi
 
+mkdir -p "$repo_dir/.data"
+backup_file="$repo_dir/.data/v2-dispatcher-backup.json"
+manual_file="$repo_dir/.data/v2-dispatcher-manual.json"
+log_file="$repo_dir/.data/v2-dispatcher-probe.log"
+modified=false
+stopped=false
+restore() {
+  local original_status=$?
+  set +e
+  if [[ "$modified" == true ]]; then
+    "${compose[@]}" run --rm --no-deps -v "$repo_dir/.data:/probes:ro" \
+      n8n import:workflow --input /probes/v2-dispatcher-backup.json || original_status=1
+  fi
+  if [[ "$stopped" == true ]]; then
+    "${compose[@]}" up -d n8n >/dev/null || original_status=1
+  fi
+  if [[ "$original_status" == 0 ]]; then rm -f "$backup_file" "$manual_file"; fi
+  docker exec -u 0 "$n8n_container" rm -f /tmp/v2-dispatcher-backup.json >/dev/null 2>&1
+  return "$original_status"
+}
+trap restore EXIT
+
 docker exec "$n8n_container" n8n export:workflow --all --output=/tmp/v2-dispatcher-backup.json >/dev/null
-tmp_file="$(mktemp)"
-trap 'rm -f "$tmp_file"; docker exec -u 0 "$n8n_container" rm -f /tmp/v2-dispatcher-backup.json >/dev/null 2>&1' EXIT
-docker cp "$n8n_container:/tmp/v2-dispatcher-backup.json" "$tmp_file" >/dev/null
-dispatcher_id="$(python3 - "$tmp_file" <<'PY'
+docker cp "$n8n_container:/tmp/v2-dispatcher-backup.json" "$backup_file" >/dev/null
+chown 1000:1000 "$backup_file"
+chmod 600 "$backup_file"
+dispatcher_id="$(python3 - "$backup_file" "$manual_file" <<'PY'
 import json,re,sys
 flows=json.load(open(sys.argv[1],encoding='utf-8'))
 if len(flows)!=14 or any(w.get('active') is not False for w in flows):
@@ -34,24 +56,28 @@ if len(flows)!=14 or any(w.get('active') is not False for w in flows):
 matches=[w for w in flows if w.get('name')=='SAINSA | Outbox Event Dispatcher | V2']
 if len(matches)!=1 or not re.fullmatch(r'[A-Za-z0-9_-]+',str(matches[0].get('id',''))):
     raise SystemExit('WF-11 not found')
-print(matches[0]['id'])
+flow=matches[0]
+triggers=[n for n in flow['nodes'] if n['name']=='V2 Dispatcher Schedule'
+          and n['type']=='n8n-nodes-base.scheduleTrigger']
+if len(triggers)!=1:
+    raise SystemExit('WF-11 schedule trigger missing')
+triggers[0]['type']='n8n-nodes-base.manualTrigger'
+triggers[0]['typeVersion']=1
+triggers[0]['parameters']={}
+with open(sys.argv[2],'w',encoding='utf-8') as handle:
+    json.dump(flow,handle)
+print(flow['id'])
 PY
 )"
-
-mkdir -p "$repo_dir/.data"
-log_file="$repo_dir/.data/v2-dispatcher-probe.log"
+chown 1000:1000 "$manual_file"
+chmod 600 "$manual_file"
 touch "$log_file"
 chmod 600 "$log_file"
 "${compose[@]}" stop n8n
-restore() {
-  local original_status=$?
-  set +e
-  "${compose[@]}" up -d n8n >/dev/null
-  rm -f "$tmp_file"
-  docker exec -u 0 "$n8n_container" rm -f /tmp/v2-dispatcher-backup.json >/dev/null 2>&1
-  return "$original_status"
-}
-trap restore EXIT
+stopped=true
+modified=true
+"${compose[@]}" run --rm --no-deps -v "$repo_dir/.data:/probes:ro" \
+  n8n import:workflow --input /probes/v2-dispatcher-manual.json
 if ! "${compose[@]}" run --rm --no-deps n8n execute \
   --id="$dispatcher_id" --rawOutput >"$log_file" 2>&1; then
   tail -n 50 "$log_file"
