@@ -12,15 +12,17 @@ query() { docker exec "$db" psql -U sainsa_validation -d sainsa_v2_validation \
   -t -A -v ON_ERROR_STOP=1 -c "$1"; }
 
 pending="$(query "SELECT count(*) FROM integration_outbox
-  WHERE consumer_version=2 AND status='pending';")"
+  WHERE consumer_version=2 AND (status='pending' OR
+    (status='processing' AND kind NOT LIKE 'whatsapp.%' AND locked_until<now()));")"
 target="$(query "SELECT count(*) FROM integration_outbox o
   JOIN appointments a ON a.id::text=o.payload->>'appointmentId'
   JOIN contacts c ON c.id=a.contact_id
-  WHERE o.consumer_version=2 AND o.status='pending'
+  WHERE o.consumer_version=2 AND (o.status='pending' OR
+    (o.status='processing' AND o.locked_until<now()))
     AND o.kind='calendar.upsert' AND a.status='confirmed'
     AND c.phone_e164='$phone';")"
 if [[ "$pending" != 1 || "$target" != 1 ]]; then
-  printf 'Expected one pending calendar event for the fictitious appointment; total=%s target=%s\n' \
+  printf 'Expected one claimable calendar event for the fictitious appointment; total=%s target=%s\n' \
     "$pending" "$target" >&2
   exit 1
 fi

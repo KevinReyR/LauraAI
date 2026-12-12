@@ -48,6 +48,28 @@ assert.deepEqual((await run(dispatcher,'Text Event Only',events)).map(item=>item
 assert.deepEqual((await run(dispatcher,'Calendar Event Only',events)).map(item=>item.json.id),['2']);
 assert.deepEqual((await run(dispatcher,'Unknown Event Only',events)).map(item=>item.json.id),['3']);
 const calendar=await flow('wf-12-google-calendar-sync.json');
+const routeNode=calendar.nodes.find(node=>node.name==='Route Calendar Action');
+assert.ok(routeNode);
+const routeFn=new Script(`(async function($input,$){${routeNode.parameters.jsCode}\n})`).runInNewContext();
+for(const [kind,status,previousCalendarId,calendarId,expected] of [
+  ['calendar.upsert','confirmed',null,'sede',0],
+  ['calendar.upsert','confirmed','sede','sede',1],
+  ['calendar.upsert','confirmed','sede','domicilio',2],
+  ['calendar.delete','cancelled','sede','sede',3],
+  ['calendar.delete','cancelled',null,'sede',4],
+  ['calendar.upsert','cancelled',null,'sede',5]
+]){
+  const routed=await routeFn({all:()=>[{json:{status,previousCalendarId,calendarId}}]},
+    name=>({first:()=>({json:{kind}})}));
+  assert.equal(routed[0].json.route,expected);
+}
+for(const [name,count] of [['Switch Calendar Action',6],['Switch Create Outcome',2],
+  ['Switch Move Outcome',2]]){
+  const node=calendar.nodes.find(item=>item.name===name);
+  assert.equal(node?.type,'n8n-nodes-base.switch');
+  assert.equal(calendar.connections[name]?.main.length,count);
+  assert.ok(calendar.connections[name].main.every(output=>output.length===1));
+}
 const result=await run(calendar,'Calendar Sync Result',[{json:{success:true,externalId:'event-a'}},
   {json:{success:true,obsolete:true}},{json:{success:false,errorCode:'CALENDAR_FAILED'}}]);
 assert.equal(result[0].json.externalId,'event-a');

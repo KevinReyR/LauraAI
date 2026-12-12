@@ -38,6 +38,34 @@
       }
     },
     {
+      "id": "54332602-d21c-4081-a3bb-15645ed44594",
+      "name": "Route Calendar Action",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const kind=$('Calendar Input').first().json.kind;\nreturn $input.all().map((item,index)=>{\n  const value=item.json;\n  const route=kind==='calendar.upsert'&&value.status==='confirmed'\n    ?(!value.previousCalendarId?0:value.previousCalendarId===value.calendarId?1:2)\n    :kind==='calendar.delete'&&value.status==='cancelled'\n      ?(value.previousCalendarId?3:4):5;\n  return {json:{...value,route},pairedItem:{item:index}};\n});"
+      }
+    },
+    {
+      "id": "78cc8b5b-b154-4024-a499-1b017ce9684d",
+      "name": "Switch Calendar Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        -400,
+        0
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 6,
+        "output": "={{ $json.route }}"
+      }
+    },
+    {
       "id": "9e6bac0d-f3c3-42bf-a194-82d75e18287c",
       "name": "Calendar Create Only",
       "type": "n8n-nodes-base.code",
@@ -149,6 +177,21 @@
       "onError": "continueRegularOutput"
     },
     {
+      "id": "7deb879c-9825-472a-a75c-95af377f3cc6",
+      "name": "Switch Create Outcome",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        80,
+        -320
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ /409|already exists|duplicate/i.test(String($json.error?.message||'')) ? 1 : 0 }}"
+      }
+    },
+    {
       "id": "408a9f1b-6f48-41c4-a4a1-66eddda7fc6f",
       "name": "Create Moved Event",
       "type": "n8n-nodes-base.googleCalendar",
@@ -180,6 +223,21 @@
         }
       },
       "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c123a1e4-f028-4282-a2b2-51ca6766b8a7",
+      "name": "Switch Move Outcome",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        80,
+        -560
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.error && !/409|already exists|duplicate/i.test(String($json.error?.message||'')) ? 1 : 0 }}"
+      }
     },
     {
       "id": "9715bbe0-bb71-42ab-aaf9-55c1ba40ecd2",
@@ -387,30 +445,62 @@
       "main": [
         [
           {
+            "node": "Route Calendar Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Calendar Action": {
+      "main": [
+        [
+          {
+            "node": "Switch Calendar Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch Calendar Action": {
+      "main": [
+        [
+          {
             "node": "Calendar Create Only",
             "type": "main",
             "index": 0
-          },
+          }
+        ],
+        [
           {
             "node": "Calendar Update Only",
             "type": "main",
             "index": 0
-          },
+          }
+        ],
+        [
           {
             "node": "Calendar Move Only",
             "type": "main",
             "index": 0
-          },
+          }
+        ],
+        [
           {
             "node": "Calendar Delete Only",
             "type": "main",
             "index": 0
-          },
+          }
+        ],
+        [
           {
             "node": "Calendar Already Deleted",
             "type": "main",
             "index": 0
-          },
+          }
+        ],
+        [
           {
             "node": "Calendar Obsolete Event",
             "type": "main",
@@ -434,10 +524,23 @@
       "main": [
         [
           {
+            "node": "Switch Move Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch Move Outcome": {
+      "main": [
+        [
+          {
             "node": "Moved Event Created Or Exists",
             "type": "main",
             "index": 0
-          },
+          }
+        ],
+        [
           {
             "node": "Move Creation Failed",
             "type": "main",
@@ -483,10 +586,23 @@
       "main": [
         [
           {
+            "node": "Switch Create Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch Create Outcome": {
+      "main": [
+        [
+          {
             "node": "Create Result",
             "type": "main",
             "index": 0
-          },
+          }
+        ],
+        [
           {
             "node": "Create Conflict Only",
             "type": "main",

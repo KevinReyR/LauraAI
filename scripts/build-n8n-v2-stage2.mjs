@@ -48,7 +48,8 @@ const ack=(name,x,y,eventNode,sourceNode,external)=>api(name,'POST',
 // Gateway invokes WF-02 immediately; its schedule also recovers a missed invocation.
 const gatewayUrl=new URL('wf-01-whatsapp-gateway.json',base);
 const gateway=JSON.parse(await readFile(gatewayUrl,'utf8'));
-gateway.nodes.push(call('Run V2 Orchestrator','SAINSA_V2_WF02_ID',160,0));
+if(!gateway.nodes.some(item=>item.name==='Run V2 Orchestrator'))
+  gateway.nodes.push(call('Run V2 Orchestrator','SAINSA_V2_WF02_ID',160,0));
 gateway.connections['Registered Events']={main:[[{node:'Run V2 Orchestrator',type:'main',index:0}]]};
 await writeFile(gatewayUrl,JSON.stringify(gateway,null,2)+'\n');
 
@@ -273,6 +274,17 @@ await save('wf-10-appointment-reminders.json','Appointment Reminders',[
 
 const cal=[trigger('Calendar Input'),
   api('Calendar Context','GET',"'calendar/appointments/' + $json.payload.appointmentId",-560,0),
+  code('Route Calendar Action',-480,0,`const kind=$('Calendar Input').first().json.kind;
+return $input.all().map((item,index)=>{
+  const value=item.json;
+  const route=kind==='calendar.upsert'&&value.status==='confirmed'
+    ?(!value.previousCalendarId?0:value.previousCalendarId===value.calendarId?1:2)
+    :kind==='calendar.delete'&&value.status==='cancelled'
+      ?(value.previousCalendarId?3:4):5;
+  return {json:{...value,route},pairedItem:{item:index}};
+});`),
+  node('Switch Calendar Action','n8n-nodes-base.switch',3.3,-400,0,
+    {mode:'expression',numberOutputs:6,output:expr('$json.route')}),
   code('Calendar Create Only',-320,-320,`return $input.all().filter(item=>$('Calendar Input').item.json.kind==='calendar.upsert'&&item.json.status==='confirmed'&&!item.json.previousCalendarId);`),
   code('Calendar Update Only',-320,-120,`return $input.all().filter(item=>$('Calendar Input').item.json.kind==='calendar.upsert'&&item.json.status==='confirmed'&&item.json.previousCalendarId===item.json.calendarId);`),
   code('Calendar Move Only',-320,-560,`return $input.all().filter(item=>$('Calendar Input').item.json.kind==='calendar.upsert'&&item.json.status==='confirmed'&&item.json.previousCalendarId&&item.json.previousCalendarId!==item.json.calendarId);`),
@@ -286,9 +298,15 @@ const cal=[trigger('Calendar Input'),
   calendar('Create Calendar Event',{operation:'create',start:expr('$json.startsAt'),end:expr('$json.endsAt'),
     additionalFields:{id:expr('$json.eventId'),summary:expr('$json.summary'),
       description:expr('$json.description'),location:expr('$json.location')}},-80,-320),
+  node('Switch Create Outcome','n8n-nodes-base.switch',3.3,80,-320,
+    {mode:'expression',numberOutputs:2,
+      output:expr("/409|already exists|duplicate/i.test(String($json.error?.message||'')) ? 1 : 0")}),
   calendar('Create Moved Event',{operation:'create',start:expr('$json.startsAt'),end:expr('$json.endsAt'),
     additionalFields:{id:expr('$json.eventId'),summary:expr('$json.summary'),
       description:expr('$json.description'),location:expr('$json.location')}},-80,-560),
+  node('Switch Move Outcome','n8n-nodes-base.switch',3.3,80,-560,
+    {mode:'expression',numberOutputs:2,
+      output:expr("$json.error && !/409|already exists|duplicate/i.test(String($json.error?.message||'')) ? 1 : 0")}),
   code('Moved Event Created Or Exists',160,-560,`return $input.all().filter(item=>!item.json.error||
     /409|already exists|duplicate/i.test(String(item.json.error?.message||'')))
     .map(()=>({json:$('Calendar Context').item.json}));`),
@@ -324,15 +342,25 @@ const cal=[trigger('Calendar Input'),
   code('Calendar Sync Result',420,0,`return $input.all().map(item=>({json:{success:item.json.success===true,
     externalId:item.json.externalId||null,obsolete:item.json.obsolete===true,
     error:item.json.success===true?null:'CALENDAR_SYNC_FAILED'}}));`)];
-const calLinks=connections('Calendar Input','Calendar Context');
-for(const name of ['Calendar Create Only','Calendar Update Only','Calendar Move Only','Calendar Delete Only','Calendar Already Deleted','Calendar Obsolete Event']) branch(calLinks,'Calendar Context',name);
+const calLinks=connections('Calendar Input','Calendar Context','Route Calendar Action','Switch Calendar Action');
+calLinks['Switch Calendar Action']={main:[
+  'Calendar Create Only','Calendar Update Only','Calendar Move Only',
+  'Calendar Delete Only','Calendar Already Deleted','Calendar Obsolete Event'
+].map(name=>[{node:name,type:'main',index:0}])};
 branch(calLinks,'Calendar Move Only','Create Moved Event');
-branch(calLinks,'Create Moved Event','Moved Event Created Or Exists');
-branch(calLinks,'Create Moved Event','Move Creation Failed');
+branch(calLinks,'Create Moved Event','Switch Move Outcome');
+calLinks['Switch Move Outcome']={main:[
+  [{node:'Moved Event Created Or Exists',type:'main',index:0}],
+  [{node:'Move Creation Failed',type:'main',index:0}]
+]};
 branch(calLinks,'Moved Event Created Or Exists','Delete Old Calendar Event');
 branch(calLinks,'Delete Old Calendar Event','Move Result');
-branch(calLinks,'Calendar Create Only','Create Calendar Event');branch(calLinks,'Create Calendar Event','Create Result');
-branch(calLinks,'Create Calendar Event','Create Conflict Only');branch(calLinks,'Create Conflict Only','Update Calendar Event');
+branch(calLinks,'Calendar Create Only','Create Calendar Event');branch(calLinks,'Create Calendar Event','Switch Create Outcome');
+calLinks['Switch Create Outcome']={main:[
+  [{node:'Create Result',type:'main',index:0}],
+  [{node:'Create Conflict Only',type:'main',index:0}]
+]};
+branch(calLinks,'Create Conflict Only','Update Calendar Event');
 branch(calLinks,'Calendar Update Only','Update Calendar Event');branch(calLinks,'Update Calendar Event','Update Result');
 branch(calLinks,'Calendar Delete Only','Delete Calendar Event');branch(calLinks,'Delete Calendar Event','Delete Result');
 for(const name of ['Create Result','Update Result','Move Result','Move Creation Failed','Delete Result','Calendar Already Deleted','Calendar Obsolete Event'])
