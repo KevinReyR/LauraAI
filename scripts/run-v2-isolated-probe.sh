@@ -9,7 +9,7 @@ kind="$1"
 credential_id="$2"
 recipient="${3:-}"
 case "$kind" in
-  openai|calendar-onsite|calendar-home) test -z "$recipient" ;;
+  openai|calendar-onsite|calendar-home|synthetic-greeting) test -z "$recipient" ;;
   whatsapp) test -n "$recipient" ;;
   *) printf 'unknown probe kind\n' >&2; exit 2 ;;
 esac

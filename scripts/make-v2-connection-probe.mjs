@@ -5,7 +5,7 @@ const [kind, credentialId, third, fourth, fifth] = process.argv.slice(2);
 const recipient = kind === 'whatsapp' ? third : undefined;
 const outputPath = kind === 'whatsapp' ? fourth : third;
 const workflowId = kind === 'whatsapp' ? fifth : fourth;
-if (!['openai', 'calendar-onsite', 'calendar-home', 'whatsapp'].includes(kind) ||
+if (!['openai', 'calendar-onsite', 'calendar-home', 'whatsapp', 'synthetic-greeting'].includes(kind) ||
     !/^[A-Za-z0-9_-]+$/.test(credentialId ?? '') || !outputPath ||
     !/^[A-Za-z0-9_-]+$/.test(workflowId ?? '')) {
   throw new Error('Usage: node make-v2-connection-probe.mjs KIND CREDENTIAL_ID [TEST_RECIPIENT] OUTPUT_PATH WORKFLOW_ID');
@@ -76,6 +76,32 @@ if (kind === 'openai') {
       id: credentialId, name: 'Google Calendar account'
     }}
   }, 'Create Fictitious Event');
+} else if (kind === 'synthetic-greeting') {
+  append({
+    id: randomUUID(), name: 'Register Fictitious Greeting',
+    type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2,
+    position: [240, 0],
+    parameters: {
+      method: 'POST',
+      url: '={{ $env.SAINSA_API_BASE + "/api/integration/v2/inbound" }}',
+      sendHeaders: true,
+      headerParameters: {parameters: [{name: 'X-Workflow-Secret',
+        value: '={{ $env.SAINSA_WORKFLOW_SECRET }}'}]},
+      sendBody: true, specifyBody: 'json',
+      jsonBody: JSON.stringify({events: [{eventType: 'message',
+        externalId: randomUUID(), phone: '+573110000001',
+        messageType: 'text', body: 'Hola'}]}),
+      options: {}
+    }
+  }, trigger.name);
+  append({
+    id: randomUUID(), name: 'Run Real V2 Orchestrator',
+    type: 'n8n-nodes-base.executeWorkflow', typeVersion: 1.2,
+    position: [480, 0],
+    parameters: {source: 'database',
+      workflowId: {__rl: true, value: '={{ $env.SAINSA_V2_WF02_ID }}', mode: 'id'},
+      options: {waitForSubWorkflow: true}}
+  }, 'Register Fictitious Greeting');
 } else {
   append({
     id: randomUUID(), name: 'Send Fictitious WhatsApp Test',
