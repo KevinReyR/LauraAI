@@ -4,7 +4,7 @@
 
 | N.º | Escenario de la especificación | Estado | Evidencia o pendiente |
 | ---: | --- | --- | --- |
-| 1 | Saludo | Parcial conectado | Saludo sintético registrado por la API, procesado por WF-02 y despachado por WF-11. Meta aceptó la respuesta (`wamid`); faltan entrega confirmada y entrada real por webhook. |
+| 1 | Saludo | Conectado | El 12 de diciembre un «Hola» real entró por WF-01, pasó por API/WF-02/WF-11 y el usuario confirmó la respuesta recibida en WhatsApp. |
 | 2 | Consulta de un examen | Local | Catálogo y respuesta exacta en pruebas V2. |
 | 3 | Múltiples exámenes | Local | Tres ítems en cotización y total exacto. |
 | 4 | Error ortográfico | Local | `tests/v2-foundation.ts`: búsqueda tolerante. |
@@ -36,7 +36,7 @@
 | 30 | Falla de WhatsApp | Parcial | Fallo simulado queda sin reintento automático; falta error real controlado de Meta. |
 | 31 | Falla de Calendar | Parcial conectado | Una creación real dejó el evento en Google sin completar el outbox; el primer despacho quedó `failed`. WF-12 se corrigió para actualizar el ID existente, WF-11 reintentó y la cita quedó `synced`. Falta verificar fallos de permiso y red. |
 | 32 | Falla en transferencia humana | Parcial | Transacción backend; falta fallo conectado de n8n. |
-| 33 | 100 recordatorios | Local | 100 eventos en lote sin duplicados. |
+| 33 | 100 recordatorios | Local; preparación aislada | 100 eventos en lote sin duplicados; ahora se exige cita sincronizada, consentimiento y plantilla exacta. WF-11 aislado contiene fecha, hora y modalidad. Falta aprobación de Meta y envío conectado. |
 | 34 | Recuperar evento abandonado | Local | Token vencido y nuevo reclamo en etapa 1. |
 | 35 | Evento desconocido | Local | No puede completarse como éxito; WF-11 lo marca fallido. |
 | 36 | Resultado no autorizado | Local | Función apagada, identidad y consentimiento verificados. |
@@ -47,4 +47,4 @@
 | 41 | Reindexación fallida | Local | Versión previa permanece activa tras rechazo de versión. |
 | 42 | Cambio de cita con eventos pendientes | Parcial | Versionado y operación obsoleta implementados; falta Calendar conectado. |
 
-**Pendientes transversales:** prueba conectada y controlada de los 14 workflows, incluido webhook entrante y recorridos de cita; plantillas aprobadas de Meta; tarifas, zonas, protocolos y retención aprobados por SAINSA. La visita compartida, el reparto en centavos, la asignación logística y el cambio de exámenes de una cita individual pasaron pruebas locales, pero falta su prueba conectada y recorrido conversacional completo. Ningún registro de esta matriz representa autorización para enviar resultados o activar recordatorios.
+**Pendientes transversales:** prueba conectada de los flujos aún parciales; plantilla de recordatorio pendiente de aprobación en Meta; tarifas, zonas, protocolos y retención aprobados por SAINSA. La visita compartida, el reparto en centavos, la asignación logística y el cambio de exámenes de una cita individual pasaron pruebas locales, pero falta su prueba conectada y recorrido conversacional completo. El usuario autorizó activar recordatorios de cita a 24 y 2 horas una vez que la plantilla sea aprobada y validada; resultados y preparación permanecen apagados.
