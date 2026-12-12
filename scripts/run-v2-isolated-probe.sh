@@ -76,10 +76,12 @@ if len(matches)!=1 or not re.fullmatch(r'[A-Za-z0-9_-]+',str(matches[0].get('id'
 print(matches[0]['id'])
 PY
 )"
-  "${compose[@]}" run --rm --no-deps n8n publish:workflow --id="$orchestrator_id"
 fi
 "${compose[@]}" run --rm --no-deps \
   -v "$repo_dir/.data:/probes:ro" \
   n8n import:workflow --input "/probes/probe-$kind.json"
+if [[ "$kind" == synthetic-greeting || "$kind" == synthetic-live-greeting || "$kind" == synthetic-message ]]; then
+  "${compose[@]}" run --rm --no-deps n8n publish:workflow --id="$orchestrator_id"
+fi
 "${compose[@]}" run --rm --no-deps \
   n8n execute --id="$probe_id" --rawOutput
