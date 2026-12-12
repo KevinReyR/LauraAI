@@ -1,6 +1,6 @@
 # Matriz de aceptación V2
 
-**Corte:** 12 de diciembre de 2026. «Local» significa probado con PostgreSQL desechable, datos ficticios o nodos Code simulados. «Parcial» indica contrato o caso relacionado probado, pero falta un extremo del escenario. Se añadieron pruebas aisladas de conexión a OpenAI, Meta saliente y ambos calendarios de Google, más una reserva ficticia de sede sincronizada. La etapa 2 permanece abierta mientras existan pendientes.
+**Corte:** 12 de diciembre de 2026. «Local» significa probado con PostgreSQL desechable, datos ficticios o nodos Code simulados. «Parcial» indica contrato o caso relacionado probado, pero falta un extremo del escenario. Se añadieron pruebas aisladas de conexión a OpenAI, Meta saliente y ambos calendarios de Google, más reservas ficticias de sede y domicilio sincronizadas. La etapa 2 permanece abierta mientras existan pendientes.
 
 | N.º | Escenario de la especificación | Estado | Evidencia o pendiente |
 | ---: | --- | --- | --- |
@@ -16,7 +16,7 @@
 | 10 | Evitar cobro duplicado | Local | El paquete no se agrega a ítems sin confirmación. |
 | 11 | Cotización vencida | Local | Rechazo en `tests/v2-foundation.ts`. |
 | 12 | Cita presencial | Parcial conectado | WF-02 ofreció cinco franjas y el canje confirmó una cita ficticia. WF-11 y WF-12 sincronizaron el evento en el calendario de sede; PostgreSQL quedó `synced`. Falta entrada real por Meta y confirmación de respuesta al teléfono. |
-| 13 | Cita domiciliaria | Local | Oferta y reserva con zona y dirección ficticias. |
+| 13 | Cita domiciliaria | Parcial conectado | WF-02 pidió dirección, ofreció cinco franjas y canjeó un código ficticio. WF-11/WF-12 sincronizaron la cita en el calendario de domicilios y PostgreSQL quedó `synced`. Falta entrada real por Meta y confirmación de respuesta al teléfono. |
 | 14 | Fuera de cobertura | Local | Rechazo de zona inactiva o inexistente. |
 | 15 | Examen no domiciliario | Local | Preparación de visita con examen no habilitado rechazada en PostgreSQL desechable. |
 | 16 | Sede a domicilio | Local | Cambio con versión, cobertura, cotización y total. |
