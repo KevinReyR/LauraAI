@@ -48,6 +48,9 @@ assert.deepEqual((await run(dispatcher,'Text Event Only',events)).map(item=>item
 assert.deepEqual((await run(dispatcher,'Calendar Event Only',events)).map(item=>item.json.id),['2']);
 assert.deepEqual((await run(dispatcher,'Unknown Event Only',events)).map(item=>item.json.id),['3']);
 const calendar=await flow('wf-12-google-calendar-sync.json');
+for(const name of ['Create Calendar Event','Create Moved Event','Update Calendar Event'])
+  assert.equal(calendar.nodes.find(node=>node.name===name)?.parameters.calendar.value,
+    '={{ $json.calendarId }}');
 const routeNode=calendar.nodes.find(node=>node.name==='Route Calendar Action');
 assert.ok(routeNode);
 const routeFn=new Script(`(async function($input,$){${routeNode.parameters.jsCode}\n})`).runInNewContext();

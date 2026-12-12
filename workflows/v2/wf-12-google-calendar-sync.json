@@ -156,7 +156,7 @@
         "resource": "event",
         "calendar": {
           "mode": "id",
-          "value": "={{ $('Calendar Context').item.json.calendarId }}"
+          "value": "={{ $json.calendarId }}"
         },
         "operation": "create",
         "start": "={{ $json.startsAt }}",
@@ -204,7 +204,7 @@
         "resource": "event",
         "calendar": {
           "mode": "id",
-          "value": "={{ $('Calendar Context').item.json.calendarId }}"
+          "value": "={{ $json.calendarId }}"
         },
         "operation": "create",
         "start": "={{ $json.startsAt }}",
@@ -330,7 +330,7 @@
         "resource": "event",
         "calendar": {
           "mode": "id",
-          "value": "={{ $('Calendar Context').item.json.calendarId }}"
+          "value": "={{ $json.calendarId }}"
         },
         "operation": "update",
         "eventId": "={{ $json.eventId }}",

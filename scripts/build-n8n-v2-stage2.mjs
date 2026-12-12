@@ -24,7 +24,7 @@ const wa=(name,parameters,x,y)=>node(name,'n8n-nodes-base.whatsApp',1.1,x,y,{
   resource:'message',phoneNumberId:expr('$env.SAINSA_WA_PHONE_ID'),...parameters},
   {credentials:{whatsAppApi:{id:'S9LY8NpylUyaqcPm',name:'WhatsApp account'}},onError:'continueRegularOutput'});
 const calendar=(name,parameters,x,y)=>node(name,'n8n-nodes-base.googleCalendar',1.3,x,y,{
-  resource:'event',calendar:{mode:'id',value:expr("$('Calendar Context').item.json.calendarId")},
+  resource:'event',calendar:{mode:'id',value:expr('$json.calendarId')},
   ...parameters},{credentials:{googleCalendarOAuth2Api:{id:'SELECT_IN_N8N',name:'Google Calendar account'}},
   onError:'continueRegularOutput'});
 const call=(name,key,x,y)=>node(name,'n8n-nodes-base.executeWorkflow',1.2,x,y,{
