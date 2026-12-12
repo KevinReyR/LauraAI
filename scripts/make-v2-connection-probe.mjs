@@ -8,7 +8,7 @@ const recipient = requiresRecipient ? third : undefined;
 const message = requiresMessage ? fourth : undefined;
 const outputPath = requiresMessage ? fifth : requiresRecipient ? fourth : third;
 const workflowId = requiresMessage ? sixth : requiresRecipient ? fifth : fourth;
-if (!['openai', 'calendar-onsite', 'calendar-home', 'calendar-onsite-id', 'calendar-onsite-parity', 'calendar-onsite-exact', 'whatsapp', 'synthetic-greeting', 'synthetic-live-greeting', 'synthetic-message'].includes(kind) ||
+if (!['openai', 'calendar-onsite', 'calendar-home', 'calendar-onsite-id', 'calendar-onsite-parity', 'calendar-onsite-exact', 'calendar-onsite-lookup', 'whatsapp', 'synthetic-greeting', 'synthetic-live-greeting', 'synthetic-message'].includes(kind) ||
     !/^[A-Za-z0-9_-]+$/.test(credentialId ?? '') || !outputPath ||
     !/^[A-Za-z0-9_-]+$/.test(workflowId ?? '')) {
   throw new Error('Usage: node make-v2-connection-probe.mjs KIND CREDENTIAL_ID [TEST_RECIPIENT] [TEST_MESSAGE] OUTPUT_PATH WORKFLOW_ID');
@@ -49,6 +49,20 @@ if (kind === 'openai') {
       }), options: {}
     },
     credentials: {openAiApi: {id: credentialId, name: 'OpenAi account'}}
+  }, trigger.name);
+} else if (kind === 'calendar-onsite-lookup') {
+  append({
+    id: randomUUID(), name: 'Lookup Fictitious Event',
+    type: 'n8n-nodes-base.googleCalendar', typeVersion: 1.3,
+    position: [240, 0],
+    parameters: {
+      resource: 'event', operation: 'get',
+      calendar: {mode: 'id', value: calendarId},
+      eventId: 'sainsaa0f1a635eb9d463d8f3cef0690e6c3be'
+    },
+    credentials: {googleCalendarOAuth2Api: {
+      id: credentialId, name: 'Google Calendar account'
+    }}
   }, trigger.name);
 } else if (kind.startsWith('calendar-')) {
   append({
