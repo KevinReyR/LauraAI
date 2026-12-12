@@ -22,8 +22,8 @@
 | 16 | Sede a domicilio | Local | Cambio con versión, cobertura, cotización y total. |
 | 17 | Domicilio a sede | Local | Cita domiciliaria trasladada a sede con nueva regla y total confirmado. |
 | 18 | Cambio de dirección | Local | Dirección actualizada solo con nueva cotización, cobertura y versión. |
-| 19 | Reprogramación | Local | Saludo intermedio, nueva oferta, cita original vigente y canje. |
-| 20 | Cancelación confirmada | Local | Texto explícito y evento Calendar V2. |
+| 19 | Reprogramación | Parcial conectado | Cita domiciliaria ficticia: nueva oferta, cita original vigente hasta el canje y actualización del mismo evento en Calendar. Falta entrada real por Meta. |
+| 20 | Cancelación confirmada | Parcial conectado | Cita ficticia conservada hasta «confirmo cancelar»; WF-11/WF-12 completaron `calendar.delete`. Falta entrada real por Meta. |
 | 21 | Cancelación rechazada | Local | Respuesta «No, déjala» conserva la cita; se exige una confirmación nueva. |
 | 22 | Dos usuarios por último cupo | Local | Solo un canje domiciliario se confirma. |
 | 23 | Oferta vencida | Local | Canje de código expirado rechazado. |

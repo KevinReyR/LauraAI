@@ -1,0 +1,31 @@
+# Corte V2 en producción
+
+**Fecha:** 12 de diciembre de 2026. **Estado:** despliegue técnico activo; aceptación de WhatsApp entrante real y publicación del panel pendientes en este corte.
+
+## Despliegue realizado
+
+- Código de la rama `codex/sainsa-v2` en `/opt/sainsa-v2-prod`. El proyecto Docker `sainsa-pilot` usa el mismo volumen PostgreSQL y Redis; la API V2 responde en `https://api.srv1298580.hstgr.cloud/api/health`.
+- Las migraciones 001 y 003–007 se probaron primero sobre una copia de la base V1 y luego se aplicaron a producción. No se borraron tablas ni datos V1.
+- El n8n de producción conserva los tres flujos SAINSA V1 inactivos y los 13 flujos ajenos activos. Se importaron 14 flujos V2 con las credenciales `WhatsApp OAuth account 2` (entrada), `WhatsApp account` (salida), `OpenAi account` y `Google Calendar account`. Hay 12 flujos V2 publicados. WF-09 (resultados) y WF-10 (recordatorios) permanecen inactivos.
+- La API tiene `SAINSA_V2_RESULTS_ENABLED=false`, `SAINSA_V2_REMINDERS_ENABLED=false` y `SAINSA_REMINDERS_ENABLED=false`. Usa los dos calendarios de prueba suministrados por SAINSA. La plantilla, las tarifas, zonas y preparaciones oficiales aún no están aprobadas; los 21 servicios y la sede actual están marcados como datos de prueba.
+- El disparador WF-01 usa un `webhookId` estable. Tras corregirlo, n8n informó la activación del gateway y su ruta HTTPS devolvió HTTP 200. Todavía debe verificarse un mensaje real entrante y su respuesta en el teléfono.
+
+## Evidencia y respaldo
+
+Las pruebas aisladas conectadas cubrieron reserva en sede, domicilio, reprogramación domiciliaria, cancelación y sincronización con ambos calendarios. Las respuestas a números ficticios se retiraron de la cola y los 14 flujos del n8n aislado quedaron inactivos. La migración de una copia de la base V1 pasó antes del corte.
+
+En el VPS, `/opt/sainsa-v2-backups/20261212-precutover` contiene un `pg_dump` de la base V1, archivos previos de la API, configuración de n8n y exportaciones de sus flujos y credenciales cifradas. El directorio y sus archivos se restringieron a `root` (`700`/`600`). No copiar estos respaldos al repositorio.
+
+## Reversión
+
+1. Despublicar primero WF-01 y WF-11 V2 y reiniciar n8n. Conciliar eventos de WhatsApp con resultado incierto antes de reintentar o cambiar de consumidor.
+2. Despublicar los demás flujos V2. Confirmar que los tres flujos SAINSA V1 y los 14 V2 no compiten por el número. Conservar activos los flujos ajenos.
+3. Si falla la API, reconstruir solo el servicio `api` desde `/opt/sainsa-pilot/deploy/compose.yaml` y su copia previa. Las migraciones V2 son aditivas; no borrar tablas V2 con citas o eventos pendientes.
+4. Rehabilitar V1 únicamente tras comprobar su webhook y la cola. Las exportaciones y el respaldo de base permanecen disponibles para recuperar el estado previo.
+
+## Pendientes de aceptación
+
+- Confirmar un mensaje real por Meta desde el número de pruebas hasta WF-01, API, WF-02, WF-11 y entrega al teléfono.
+- Publicar y verificar el panel V2 en Netlify.
+- Aprobar tarifas, zonas, preparaciones, plantillas de WhatsApp y retención antes de habilitar avisos, resultados y recordatorios reales.
+- Completar las filas parciales de [la matriz de aceptación](v2-acceptance-matrix.md); no declarar cierre integral mientras sigan pendientes.

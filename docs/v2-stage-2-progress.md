@@ -1,6 +1,6 @@
 # SAINSA IPS V2: estado verificable de la etapa 2
 
-**Corte:** 12 de diciembre de 2026. Rama `codex/sainsa-v2`. Los cambios de esta rama solo se importaron en el entorno aislado del VPS; no se activaron en producción. El PR sigue en borrador.
+**Corte:** 12 de diciembre de 2026. Rama `codex/sainsa-v2`. La API, las migraciones y 12 flujos V2 están desplegados en producción técnica; los flujos de resultados y recordatorios permanecen inactivos. El PR sigue en borrador mientras se verifica la entrega real por WhatsApp y la publicación del panel. Véase [el corte de producción](v2-production-cutover.md).
 
 ## Implementado en la rama
 
@@ -29,12 +29,12 @@
 
 ## Bloqueos reales para el cierre integral
 
-1. Los 14 JSON se importaron inactivos en un n8n aislado con PostgreSQL, Redis y API propios en el VPS. Se enlazaron los ID de subflujos y cuatro credenciales autorizadas. Pasaron pruebas conectadas de OpenAI, ambos calendarios de prueba, saludo sintético y despacho hacia Meta. Una reserva ficticia en sede y otra domiciliaria pasaron por WF-02, canje, WF-11 y WF-12 y quedaron `synced` en PostgreSQL. **Aún faltan los recorridos de los 14 flujos como conjunto**, reprogramación y cancelación conectadas, y el emparejamiento de lotes y documentos.
-2. No se ejecutó una prueba extremo a extremo de mensaje entrante real desde Meta hasta respuesta y cita sincronizada en ambos calendarios. El n8n aislado solo escucha en loopback y ninguno de sus flujos está activo. La entrega del saludo al teléfono tampoco se ha confirmado. No se han conciliado mensajes con resultado incierto; esos eventos no deben activarse para pacientes hasta validarlos.
+1. El n8n aislado probó con datos ficticios OpenAI, ambos calendarios, saludo sintético, reserva en sede y domicilio, reprogramación y cancelación conectadas. En producción se importaron 14 flujos V2 y se publicaron 12 con las credenciales autorizadas. **Aún faltan los recorridos de resultados y recordatorios con plantillas aprobadas**, además del emparejamiento de lotes y documentos; WF-09 y WF-10 siguen inactivos.
+2. Todavía no se ha verificado una prueba extremo a extremo de mensaje entrante real desde Meta hasta respuesta y cita sincronizada en ambos calendarios. El gateway V2 se activó después de corregir su `webhookId` y la ruta HTTPS respondió HTTP 200, pero falta comprobar la entrega del saludo al teléfono. Los mensajes con resultado externo incierto requieren conciliación antes de cualquier reintento.
 3. La matriz de 42 escenarios de la especificación no está totalmente aprobada. Las visitas compartidas, asignación logística y cambio de exámenes se probaron localmente; falta validar los flujos conversacionales y fallos externos conectados, entre otros escenarios parciales. Ver `v2-acceptance-matrix.md`.
 4. SAINSA aún debe aprobar tarifas individuales, zonas y desplazamiento, plantillas de WhatsApp, protocolos de preparación y plazos de retención. Las tarifas de prueba no se anuncian como reales. La entrega V2 de resultados y los recordatorios siguen apagados.
 
-**Estado de cierre:** desarrollo local avanzado, **etapa 2 no cerrada integralmente**. El siguiente corte requiere resolver los cuatro puntos anteriores y repetir la validación. Ningún workflow V2 debe activarse con el consumidor V1 del mismo número.
+**Estado de cierre:** implementación y despliegue técnico avanzados, **etapa 2 no cerrada integralmente**. La recepción real por Meta, la entrega al teléfono, el panel y las aprobaciones institucionales siguen pendientes. Los flujos SAINSA V1 están inactivos y no deben reactivarse mientras WF-01/WF-11 V2 estén publicados.
 
 **Validación externa realizada en el VPS:** `/opt/sainsa-v2-validation` ejecuta un proyecto Docker independiente, con API y n8n limitados a `127.0.0.1`. Las cuatro credenciales se copiaron al n8n de prueba tras la autorización del usuario; no se copió `WhatsApp account 2` para salida. OpenAI respondió; cada calendario aceptó crear y eliminar un evento ficticio. Un saludo sintético pasó por la API y WF-02 y WF-11 lo envió al número de prueba; Meta devolvió `wamid`, aunque la entrega al teléfono sigue sin confirmar. El 12 de diciembre una reserva ficticia en sede produjo cinco ofertas, una cita confirmada y un evento en Google Calendar. Un primer fallo de WF-12 dejó el evento creado sin completar el outbox; se corrigió la selección de rama y la recuperación mediante actualización del mismo ID. WF-11 reintentó y el evento quedó `done`, con cita `synced` e ID de Calendar concordante. Los 14 flujos quedaron inactivos tras la prueba. Véase [la bitácora del entorno aislado](v2-isolated-validation.md).
 

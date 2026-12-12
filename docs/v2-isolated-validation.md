@@ -43,6 +43,12 @@ El segundo seguimiento, «Municipio ficticio, Barrio ficticio, Calle 9», produj
 
 El error de n8n incluyó el secreto de workflow aislado en su registro técnico. Se rotó ese secreto en `.env.v2-validation`, se recrearon solo la API y n8n de prueba y se comprobaron sus endpoints de salud. La clave pública SSH temporal se retiró del VPS mediante Hostinger Connector y los archivos de clave locales se eliminaron.
 
+### Reprogramación y cancelación conectadas
+
+El contacto ficticio domiciliario pidió reprogramar la cita para el 16 de diciembre de 2026. WF-02 generó cinco ofertas y conservó la cita original hasta el canje del código `391553`. Tras el canje, la misma cita conservó su identificador y dirección, cambió a las 8:00 a. m. del 16 de diciembre y WF-11/WF-12 actualizaron el mismo evento del calendario domiciliario; `sync_state` quedó `synced`.
+
+La petición de cancelación produjo el texto «Para cancelarla, responde “confirmo cancelar”» y dejó la cita confirmada. La respuesta explícita la canceló y encoló `calendar.delete`. WF-11/WF-12 completaron ese evento como `done`. Las salidas a números ficticios se retiraron antes del despacho; los probes restauraron los 14 flujos aislados inactivos.
+
 ## Pruebas por niveles
 
 1. Confirmar salud de API y n8n, migraciones y datos de ejemplo; comprobar que no hay publicaciones ni puertos públicos nuevos.

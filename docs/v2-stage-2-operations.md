@@ -1,6 +1,6 @@
 # Instalación y operación de SAINSA V2
 
-Esta guía describe la rama V2 preparada para pruebas. No autoriza activación en producción. Usar únicamente datos ficticios y el número de WhatsApp exclusivo de pruebas.
+Esta guía describe la operación V2. El [corte de producción](v2-production-cutover.md) registra la activación técnica autorizada del 12 de diciembre de 2026 y sus pendientes. La aceptación conversacional continúa con el número de WhatsApp exclusivo de pruebas; usar únicamente datos ficticios hasta la aprobación de contenido institucional.
 
 ## Arquitectura y contratos
 
