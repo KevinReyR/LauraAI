@@ -20,6 +20,7 @@ compose=(docker compose --env-file "$env_file" -f "$compose_file")
 "${compose[@]}" up -d db redis
 "${compose[@]}" run --rm --build api node apps/api/dist/migrate.js
 "${compose[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U sainsa_validation -d sainsa_v2_validation < "$repo_dir/db/seed_test.sql"
+"${compose[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U sainsa_validation -d sainsa_v2_validation < "$repo_dir/db/seed_v2_validation.sql"
 "${compose[@]}" up -d --build api n8n
 
 wait_for() {
