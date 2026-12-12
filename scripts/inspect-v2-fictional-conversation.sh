@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-phone='+573110000002'
+phone="${1:-+573110000002}"
+if [[ ! "$phone" =~ ^\+57311000000[12]$ ]]; then
+  printf 'Only fictitious validation numbers may be inspected\n' >&2
+  exit 2
+fi
 db=sainsa-v2-validation-db-1
 psql=(docker exec "$db" psql -U sainsa_validation -d sainsa_v2_validation
   -v ON_ERROR_STOP=1 -P pager=off)
