@@ -18,7 +18,6 @@ test -f "$repo_dir/.env.v2-validation"
 mkdir -p "$repo_dir/.data"
 probe_file="$repo_dir/.data/probe-$kind.json"
 backup_file="$repo_dir/.data/probe-workflow-backup.json"
-activation_file="$repo_dir/.data/probe-active-orchestrator.json"
 compose=(docker compose --env-file "$repo_dir/.env.v2-validation" -f "$repo_dir/deploy/compose.v2-validation.yaml")
 
 restore() {
@@ -33,7 +32,7 @@ restore() {
       return 1
     fi
   fi
-  rm -f "$probe_file" "$backup_file" "$activation_file"
+  rm -f "$probe_file" "$backup_file"
   "${compose[@]}" up -d n8n >/dev/null
   return "$original_status"
 }
@@ -65,21 +64,16 @@ if [[ "$kind" == whatsapp ]]; then args+=("$recipient"); fi
   n8n /probe.mjs "${args[@]}" "/probes/probe-$kind.json" "$probe_id"
 chown 1000:1000 "$probe_file"
 if [[ "$kind" == synthetic-greeting ]]; then
-  python3 - "$backup_file" "$activation_file" <<'PY'
-import json,sys
+  orchestrator_id="$(python3 - "$backup_file" <<'PY'
+import json,re,sys
 flows=json.load(open(sys.argv[1],encoding='utf-8'))
 matches=[w for w in flows if w.get('name')=='SAINSA | AI Orchestrator & Conversation State | V2']
-if len(matches)!=1:
+if len(matches)!=1 or not re.fullmatch(r'[A-Za-z0-9_-]+',str(matches[0].get('id',''))):
     raise SystemExit('WF-02 missing from isolated backup')
-flow=matches[0]
-flow['active']=True
-with open(sys.argv[2],'w',encoding='utf-8') as handle:
-    json.dump(flow,handle)
+print(matches[0]['id'])
 PY
-  chown 1000:1000 "$activation_file"
-  chmod 600 "$activation_file"
-  "${compose[@]}" run --rm --no-deps -v "$repo_dir/.data:/probes:ro" \
-    n8n import:workflow --input /probes/probe-active-orchestrator.json
+)"
+  "${compose[@]}" run --rm --no-deps n8n publish:workflow --id="$orchestrator_id"
 fi
 "${compose[@]}" run --rm --no-deps \
   -v "$repo_dir/.data:/probes:ro" \
