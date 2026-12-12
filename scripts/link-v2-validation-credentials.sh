@@ -15,5 +15,5 @@ python3 "$repo_dir/scripts/bind-v2-validation-credentials.py" "$export_file" "$b
 target_container=sainsa-v2-validation-n8n-1
 docker cp "$bound_file" "$target_container:/tmp/v2-validation-workflows-bound.json"
 docker exec "$target_container" n8n import:workflow --input /tmp/v2-validation-workflows-bound.json
-docker exec "$target_container" rm -f /tmp/v2-validation-workflows-bound.json
+docker exec -u 0 "$target_container" rm -f /tmp/v2-validation-workflows-bound.json
 bash "$repo_dir/scripts/bind-v2-validation-workflows.sh"

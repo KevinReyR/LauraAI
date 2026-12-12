@@ -1,0 +1,89 @@
+import { randomUUID } from 'node:crypto';
+
+const [kind, credentialId, recipient] = process.argv.slice(2);
+if (!['openai', 'calendar-onsite', 'calendar-home', 'whatsapp'].includes(kind) ||
+    !/^[A-Za-z0-9_-]+$/.test(credentialId ?? '')) {
+  throw new Error('Usage: node make-v2-connection-probe.mjs KIND CREDENTIAL_ID [TEST_RECIPIENT]');
+}
+if (kind === 'whatsapp' && !/^\+?[0-9]{10,15}$/.test(recipient ?? '')) {
+  throw new Error('WhatsApp probe requires a test recipient');
+}
+
+const onsite = '73b6dd92334b25014358b8646d234f46865d5e1593ff7a3ef693650bd100c820@group.calendar.google.com';
+const home = '8838229b1b3bef1ca1eee5ef3824839226e60df6fe07b19e2061be54fab7416c@group.calendar.google.com';
+const calendarId = kind === 'calendar-onsite' ? onsite : home;
+const trigger = {
+  id: randomUUID(), name: 'Manual Test', type: 'n8n-nodes-base.manualTrigger',
+  typeVersion: 1, position: [0, 0], parameters: {}
+};
+const workflow = {
+  name: `SAINSA V2 isolated probe: ${kind}`, active: false,
+  nodes: [trigger], connections: {}, settings: {}
+};
+function append(node, previous) {
+  workflow.nodes.push(node);
+  workflow.connections[previous] = {main: [[{node: node.name, type: 'main', index: 0}]]};
+}
+if (kind === 'openai') {
+  append({
+    id: randomUUID(), name: 'Probe OpenAI', type: 'n8n-nodes-base.httpRequest',
+    typeVersion: 4.2, position: [240, 0],
+    parameters: {
+      method: 'POST', url: 'https://api.openai.com/v1/chat/completions',
+      authentication: 'predefinedCredentialType', nodeCredentialType: 'openAiApi',
+      sendBody: true, specifyBody: 'json',
+      jsonBody: JSON.stringify({
+        model: 'gpt-4.1-mini', temperature: 0,
+        messages: [{role: 'user', content: 'Responde únicamente: SAINSA V2 prueba OK'}]
+      }), options: {}
+    },
+    credentials: {openAiApi: {id: credentialId, name: 'OpenAi account'}}
+  }, trigger.name);
+} else if (kind.startsWith('calendar-')) {
+  append({
+    id: randomUUID(), name: 'Create Fictitious Event',
+    type: 'n8n-nodes-base.googleCalendar', typeVersion: 1.3,
+    position: [240, 0],
+    parameters: {
+      resource: 'event', operation: 'create',
+      calendar: {mode: 'id', value: calendarId},
+      start: '2027-01-15T09:00:00-05:00',
+      end: '2027-01-15T09:15:00-05:00',
+      additionalFields: {
+        summary: 'SAINSA V2 - PRUEBA FICTICIA TEMPORAL',
+        description: 'Evento de validación técnica. Se elimina al terminar.'
+      }
+    },
+    credentials: {googleCalendarOAuth2Api: {
+      id: credentialId, name: 'Google Calendar account'
+    }}
+  }, trigger.name);
+  append({
+    id: randomUUID(), name: 'Delete Fictitious Event',
+    type: 'n8n-nodes-base.googleCalendar', typeVersion: 1.3,
+    position: [480, 0],
+    parameters: {
+      resource: 'event', operation: 'delete',
+      calendar: {mode: 'id', value: calendarId},
+      eventId: '={{ $json.id }}'
+    },
+    credentials: {googleCalendarOAuth2Api: {
+      id: credentialId, name: 'Google Calendar account'
+    }}
+  }, 'Create Fictitious Event');
+} else {
+  append({
+    id: randomUUID(), name: 'Send Fictitious WhatsApp Test',
+    type: 'n8n-nodes-base.whatsApp', typeVersion: 1,
+    position: [240, 0],
+    parameters: {
+      resource: 'message', operation: 'send',
+      phoneNumberId: '1061105757076138',
+      recipientPhoneNumber: recipient,
+      messageType: 'text',
+      textBody: 'SAINSA IPS: prueba técnica V2 con datos ficticios. No requiere respuesta.'
+    },
+    credentials: {whatsAppApi: {id: credentialId, name: 'WhatsApp account'}}
+  }, trigger.name);
+}
+process.stdout.write(JSON.stringify(workflow));
