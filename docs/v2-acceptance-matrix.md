@@ -1,6 +1,6 @@
 # Matriz de aceptación V2
 
-**Corte:** 11 de diciembre de 2026. «Local» significa probado con PostgreSQL desechable, datos ficticios o nodos Code simulados. «Parcial» indica contrato o caso relacionado probado, pero falta un extremo del escenario. Se añadieron pruebas aisladas de conexión a OpenAI, Meta saliente y ambos calendarios de Google; ninguna prueba de conexión sustituye la ejecución integral del escenario. La etapa 2 permanece abierta mientras existan pendientes.
+**Corte:** 12 de diciembre de 2026. «Local» significa probado con PostgreSQL desechable, datos ficticios o nodos Code simulados. «Parcial» indica contrato o caso relacionado probado, pero falta un extremo del escenario. Se añadieron pruebas aisladas de conexión a OpenAI, Meta saliente y ambos calendarios de Google, más una reserva ficticia de sede sincronizada. La etapa 2 permanece abierta mientras existan pendientes.
 
 | N.º | Escenario de la especificación | Estado | Evidencia o pendiente |
 | ---: | --- | --- | --- |
@@ -15,7 +15,7 @@
 | 9 | Comparar paquetes | Local | Alternativa más barata sin aplicación automática. |
 | 10 | Evitar cobro duplicado | Local | El paquete no se agrega a ítems sin confirmación. |
 | 11 | Cotización vencida | Local | Rechazo en `tests/v2-foundation.ts`. |
-| 12 | Cita presencial | Local | Oferta, canje y evento Calendar V2. |
+| 12 | Cita presencial | Parcial conectado | WF-02 ofreció cinco franjas y el canje confirmó una cita ficticia. WF-11 y WF-12 sincronizaron el evento en el calendario de sede; PostgreSQL quedó `synced`. Falta entrada real por Meta y confirmación de respuesta al teléfono. |
 | 13 | Cita domiciliaria | Local | Oferta y reserva con zona y dirección ficticias. |
 | 14 | Fuera de cobertura | Local | Rechazo de zona inactiva o inexistente. |
 | 15 | Examen no domiciliario | Local | Preparación de visita con examen no habilitado rechazada en PostgreSQL desechable. |
@@ -34,7 +34,7 @@
 | 28 | Falla de OpenAI | Parcial | Clasificador tiene salida de continuidad; falta ejecutar fallo real de nodo. |
 | 29 | Falla del RAG | Parcial | Sin evidencia aprobada se escala; falta fallo conectado de embeddings. |
 | 30 | Falla de WhatsApp | Parcial | Fallo simulado queda sin reintento automático; falta error real controlado de Meta. |
-| 31 | Falla de Calendar | Parcial | Fallo simulado marca la cita y programa reintento. Ambos calendarios de prueba pasaron creación y eliminación conectadas; falta provocar y conciliar un fallo real controlado. |
+| 31 | Falla de Calendar | Parcial conectado | Una creación real dejó el evento en Google sin completar el outbox; el primer despacho quedó `failed`. WF-12 se corrigió para actualizar el ID existente, WF-11 reintentó y la cita quedó `synced`. Falta verificar fallos de permiso y red. |
 | 32 | Falla en transferencia humana | Parcial | Transacción backend; falta fallo conectado de n8n. |
 | 33 | 100 recordatorios | Local | 100 eventos en lote sin duplicados. |
 | 34 | Recuperar evento abandonado | Local | Token vencido y nuevo reclamo en etapa 1. |

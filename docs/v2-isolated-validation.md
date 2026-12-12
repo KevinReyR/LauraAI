@@ -17,7 +17,15 @@ Los 14 JSON de `workflows/v2/` están montados en n8n como `/validation-workflow
 - Cada probe sustituyó temporalmente el ID de WF-14 mientras n8n estaba detenido; se restauraron los 14 flujos y se reinició el n8n aislado. Un error inicial de permisos impidió la primera restauración automática; se restauró manualmente, se verificaron 14 flujos inactivos y se corrigió el script para las siguientes ejecuciones.
 - La ejecución CLI de un subflujo inactivo falló; `run-v2-isolated-probe.sh` publica WF-02 temporalmente solo en el n8n aislado y restaura el respaldo. WF-11, cuyo disparador es programado, se ejecutó con un disparador manual temporal y luego se restauró el JSON original. Después de las pruebas se verificaron 14 flujos inactivos y ninguna salida V2 pendiente. Dos saludos ficticios de intentos previos se retiraron de la cola sin enviarlos.
 
-Las credenciales y el saludo sintético no validan el webhook entrante real, la reserva, la reprogramación ni la sincronización integral. Los flujos permanecen inactivos y no se ha publicado una ruta de entrada para el entorno aislado.
+Las conexiones y el saludo sintético no validaban por sí solos una reserva. Los flujos permanecen inactivos y no se ha publicado una ruta de entrada para el entorno aislado.
+
+## Avance conectado del 12 de diciembre de 2026
+
+- Un mensaje sintético de reserva para el contacto ficticio `+573110000002` pasó por WF-02 y el subflujo de citas en sede. Se ofrecieron cinco franjas; el canje de un código de seis dígitos confirmó la cita ficticia `a0f1a635-eb9d-463d-8f3c-ef0690e6c3be` para el 14 de diciembre de 2026 a las 8:00 a. m. Ningún mensaje se envió al número ficticio; los dos eventos de WhatsApp generados se retiraron de la cola.
+- La primera ejecución de WF-12 creó en Google Calendar el evento `sainsaa0f1a635eb9d463d8f3cef0690e6c3be`, pero el despachador no recibió un resultado porque el flujo terminaba en una rama vacía. Se sustituyeron los filtros paralelos por un Switch de seis salidas. La repetición encontró el evento existente; n8n devolvía un mensaje genérico de error al intentar crearlo otra vez. Una consulta independiente confirmó que el evento ya estaba en el calendario de sede.
+- WF-12 ahora, si falla una creación, intenta actualizar el mismo ID y solo reporta éxito cuando Google confirma la actualización. La ruta de traslado de calendario también verifica mediante actualización antes de borrar el evento anterior. Una prueba directa de WF-12 devolvió `success:true` y el ID previsto.
+- WF-11 reclamó de nuevo el evento `calendar.upsert` fallido, ejecutó WF-12 y completó el outbox como `done`. PostgreSQL mostró `sync_state=synced` y `calendar_event_id=sainsaa0f1a635eb9d463d8f3cef0690e6c3be`. El evento se consultó en Google y existe. Tras cada probe se restauraron y verificaron los 14 flujos inactivos.
+- Los probes técnicos crearon y eliminaron eventos temporales en ambos calendarios. Aún falta una reserva domiciliaria completa con WF-06 y WF-11, además de reprogramación, cancelación, webhook entrante real y confirmación de entrega de WhatsApp.
 
 ## Pruebas por niveles
 
