@@ -75,7 +75,7 @@ function dateFromMessage(value: string): string | null {
 }
 
 type State = {current_intent:string|null;conversation_stage:string;appointment_id:string|null;
-  requested_date:string|null;pending_intents:string[];state_version:string;
+  requested_date:string|Date|null;pending_intents:string[];state_version:string;
   selected_services:string[];selected_modality:'sede'|'domicilio'|null;selected_location:string|null;
   pending_confirmation:Record<string,unknown>|null;quote_id:string|null};
 
@@ -353,7 +353,10 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       } else if (nextIntent==='onsite_booking'||nextIntent==='home_booking') {
         const kind=nextIntent==='home_booking'?'domicilio':'sede';
         selectedModality=kind;
-        requestedDate=dateFromMessage(current.body)??state.requested_date;
+        // PostgreSQL DATE arrives as a Date with the default pg parser. Keep the
+        // original calendar day when a later message supplies only the address.
+        requestedDate=dateFromMessage(current.body)??(state.requested_date instanceof Date
+          ?state.requested_date.toISOString().slice(0,10):state.requested_date);
         let homeAddress:string|null=null;
         let coverageZoneId:string|null=null;
         if (!selectedServices.length) {

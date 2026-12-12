@@ -222,6 +222,17 @@ try {
   const zone=(await db.query<{id:string}>(`INSERT INTO v2_coverage_zones
     (municipality,neighborhood,fee_cents,active)
     VALUES('Municipio ficticio','Barrio ficticio',500000,true) RETURNING id`)).rows[0]!.id;
+  const homeConversationPhone='+57315'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  const homeFirst=await processForPhone(homeConversationPhone,
+    `Quiero agendar Hemograma a domicilio para ${homeDate}`,{},'home_booking');
+  assert.match(homeFirst.response,/municipio, barrio y dirección/i);
+  const homeFollowup=await processForPhone(homeConversationPhone,
+    'Municipio ficticio, Barrio ficticio, Calle 9',{},'home_booking');
+  assert.match(homeFollowup.response,/Cupos disponibles/);
+  const homeConversationOffers=await db.query<{count:number}>(`SELECT count(*)::int AS count
+    FROM appointment_offers WHERE conversation_id=$1 AND consumer_version=2`,
+    [homeFirst.message.conversationId]);
+  assert.ok(homeConversationOffers.rows[0]!.count>0);
   const homeInput={phone:mobile,conversationId:first.message.conversationId,kind:'domicilio',
     serviceId:service,date:homeDate,address:'Calle 2',coverageZoneId:zone};
   const noCoverage=await post('/offers',{...homeInput,coverageZoneId:randomUUID()});
