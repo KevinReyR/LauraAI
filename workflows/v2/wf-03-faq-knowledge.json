@@ -1,0 +1,242 @@
+{
+  "name": "SAINSA | FAQ & Knowledge Retrieval | V2",
+  "active": false,
+  "nodes": [
+    {
+      "id": "367be023-9e23-4bc3-abbe-2d1c4f1f207f",
+      "name": "Knowledge Input",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        -800,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a3eb3179-959b-492e-a2e8-e79153f1eec4",
+      "name": "Minimize Question",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map(item=>({json:{question:String(item.json.question||'').slice(0,500)\n    .replace(/[0-9]{8,}/g,'[número]').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}/g,'[correo]')}}));"
+      }
+    },
+    {
+      "id": "19b63704-97cf-4649-a410-7c92228899fc",
+      "name": "Exact Approved Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -320,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('knowledge/retrieve') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({question:$json.question})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "3e12a2f2-3088-44c0-ae98-4877f9708be3",
+      "name": "Exact Evidence Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        -160
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.confidence>=.75&&item.json.sources?.length);"
+      }
+    },
+    {
+      "id": "68e18131-8bf8-4d83-a3b7-c0f35144b3b3",
+      "name": "Needs Semantic Search",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        160
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>!(item.json.confidence>=.75&&item.json.sources?.length))\n    .map((item,index)=>({json:{question:$('Minimize Question').item.json.question},pairedItem:{item:index}}));"
+      }
+    },
+    {
+      "id": "4f230bb6-ad40-4a6a-a90b-114c598cf3c3",
+      "name": "Embed Knowledge Question",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({model:'text-embedding-3-small',input:$json.question})) }}",
+        "options": {}
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "OpenAi account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c113a25a-c375-43ad-a3ae-e3f45a8346fc",
+      "name": "Hybrid Approved Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('knowledge/retrieve') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({question:$('Needs Semantic Search').item.json.question,embedding:$json.data?.[0]?.embedding})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "548abe5d-266b-4800-ae4e-df31846fa0c7",
+      "name": "Knowledge Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    }
+  ],
+  "connections": {
+    "Knowledge Input": {
+      "main": [
+        [
+          {
+            "node": "Minimize Question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Minimize Question": {
+      "main": [
+        [
+          {
+            "node": "Exact Approved Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Semantic Search": {
+      "main": [
+        [
+          {
+            "node": "Embed Knowledge Question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embed Knowledge Question": {
+      "main": [
+        [
+          {
+            "node": "Hybrid Approved Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exact Approved Search": {
+      "main": [
+        [
+          {
+            "node": "Exact Evidence Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Needs Semantic Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exact Evidence Only": {
+      "main": [
+        [
+          {
+            "node": "Knowledge Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hybrid Approved Search": {
+      "main": [
+        [
+          {
+            "node": "Knowledge Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bogota",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": []
+}

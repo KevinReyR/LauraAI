@@ -1,10 +1,12 @@
 # SAINSA: asistente y sistema de gestión
 
+**V2 en producción técnica:** la API y las migraciones V2 están desplegadas; 12 de los 14 flujos V2 están publicados en n8n. Los tres flujos SAINSA V1 están inactivos. Resultados y recordatorios V2 siguen apagados hasta la aprobación de SAINSA. La aceptación del mensaje real por WhatsApp y la publicación del panel están documentadas en el [corte de producción](docs/v2-production-cutover.md). Consulte también el [estado de la etapa 2](docs/v2-stage-2-progress.md), la [matriz de 42 escenarios](docs/v2-acceptance-matrix.md) y el [manual de operación](docs/v2-stage-2-operations.md). Los apartados históricos de V1 que siguen describen el piloto anterior.
+
 Piloto con WhatsApp Business Platform, n8n, PostgreSQL, Redis, panel React/Vite en Netlify y API Fastify en el VPS. El alcance aprobado está en el [plan de SAINSA](https://chatgpt.com/space/page_637b3daee8d4819186da350140b9c7b6).
 
 ## Estado
 
-**Corte: 10 de diciembre de 2026.** El portal y la API están desplegados. Los tres [flujos de n8n](docs/n8n-flows.md) figuran publicados; las dos agendas de prueba de Google Calendar ya pasaron pruebas de sincronización. El catálogo tiene 18 paquetes con precio, una sede y siete documentos publicados con 13 fragmentos RAG. Aún faltan pruebas completas de reprogramación conversacional, entrega de PDF por WhatsApp y recordatorios aprobados. Consulte el [estado actual y los pendientes](docs/implementation-status.md) y el [inventario de la web de SAINSA](docs/sainsaips-inventario-web-2026-12-10.md).
+**Histórico V1 (10 de diciembre de 2026):** el portal y la API estaban desplegados y los tres [flujos de n8n](docs/n8n-flows.md) figuraban publicados. Las dos agendas de prueba de Google Calendar habían pasado pruebas de sincronización. El inventario original está en [el estado del piloto](docs/implementation-status.md) y en [la web de SAINSA](docs/sainsaips-inventario-web-2026-12-10.md). El estado vigente está en el [corte V2](docs/v2-production-cutover.md).
 
 Antes de regenerar o importar flujos, compare los JSON del repositorio con la versión publicada en n8n. El [estado del proyecto](docs/implementation-status.md) registra las verificaciones y diferencias observadas.
 
@@ -25,7 +27,7 @@ La API local utiliza `DATABASE_URL`, `REDIS_URL`, `WEB_ORIGIN`, `WORKFLOW_SECRET
 - **Netlify:** `netlify.toml` compila `apps/web` y publica `apps/web/dist` en `https://sensational-cat-5f1164.netlify.app/`. `VITE_API_BASE` apunta a la API HTTPS del VPS.
 - **VPS:** la API está detrás de Traefik en `https://api.srv1298580.hstgr.cloud`; PostgreSQL, Redis y los PDF permanecen dentro de la pila aislada. `WEB_ORIGIN` debe coincidir con el origen del portal. Consulte [el despliegue](docs/vps-deployment.md).
 - **PostgreSQL:** `db/001_core.sql` define el esquema; `db/002_pgvector.sql` define el índice vectorial. En el VPS se verificaron `pgvector` y los fragmentos RAG.
-- **n8n:** los tres flujos están publicados en el servidor, con `Google Calendar account` y calendarios separados para sede y domicilio. El estado de cada rama y las pruebas pendientes figuran en [el contrato de flujos](docs/n8n-flows.md). Mantenga sin cambios `Dental Appointments`.
+- **n8n:** 12 flujos V2 están publicados con calendarios separados para sede y domicilio; WF-09 y WF-10 siguen inactivos. Los tres flujos SAINSA V1 están inactivos. Véase [el corte V2](docs/v2-production-cutover.md). `Dental Appointments` permanece sin cambios.
 
 ## Seguridad del piloto
 

@@ -1,0 +1,161 @@
+{
+  "name": "SAINSA | Knowledge RAG Indexer | V2",
+  "active": false,
+  "nodes": [
+    {
+      "id": "b923750a-d5c4-4987-ac70-de2670248bf1",
+      "name": "Indexer Input",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        -800,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "20f7a69f-7f61-4387-a09b-c9ef5f2ee442",
+      "name": "Index Source",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -560,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('knowledge/' + $json.payload.documentId + '/index-source') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d6062bc4-0217-45bd-af88-a676dc47e468",
+      "name": "Embed Approved Chunks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -320,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({model:'text-embedding-3-small',input:$json.chunks})) }}",
+        "options": {}
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "id": "da3f4253-906a-427f-aed8-8a00903b3e4b",
+      "name": "Validate Embeddings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const source=$('Index Source').first().json;\nconst vectors=$input.first().json.data||[];\nif(vectors.length!==source.chunks.length||vectors.some(v=>!Array.isArray(v.embedding)||v.embedding.length!==1536))\n  throw Error('EMBEDDING_COUNT_INVALID');\nreturn [{json:{documentId:source.documentId,version:source.version,contentHash:source.contentHash,\n  chunks:source.chunks,embeddings:vectors.map(v=>v.embedding)}}];"
+      }
+    },
+    {
+      "id": "9fe4bd73-9a14-4abf-ac56-5cdccfd726e0",
+      "name": "Activate Validated Index",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        160,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('knowledge/' + $json.documentId + '/index') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({version:$json.version,contentHash:$json.contentHash,chunks:$json.chunks,embeddings:$json.embeddings})) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Indexer Input": {
+      "main": [
+        [
+          {
+            "node": "Index Source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Index Source": {
+      "main": [
+        [
+          {
+            "node": "Embed Approved Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embed Approved Chunks": {
+      "main": [
+        [
+          {
+            "node": "Validate Embeddings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Embeddings": {
+      "main": [
+        [
+          {
+            "node": "Activate Validated Index",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bogota",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": []
+}

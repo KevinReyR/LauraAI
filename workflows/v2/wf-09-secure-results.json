@@ -1,0 +1,65 @@
+{
+  "name": "SAINSA | Secure Laboratory Results | V2",
+  "active": false,
+  "nodes": [
+    {
+      "id": "54219e57-01c2-42b9-a6b7-f94362bfc44e",
+      "name": "Results Input",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        -800,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "0c307bb3-85dd-4c48-a5ed-7b577978f4a3",
+      "name": "Request Validated Notice",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -520,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('results/notices/request') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({conversationId:$json.conversationId,messageId:$json.messageId})) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Results Input": {
+      "main": [
+        [
+          {
+            "node": "Request Validated Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bogota",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": []
+}

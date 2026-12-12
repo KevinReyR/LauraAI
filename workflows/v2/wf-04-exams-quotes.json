@@ -1,0 +1,463 @@
+{
+  "name": "SAINSA | Exams Packages & Quotes | V2",
+  "active": false,
+  "nodes": [
+    {
+      "id": "1cbe28a6-fb7e-4180-af3c-68dd7c5f35d5",
+      "name": "Commercial Input",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        -800,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "116b4a51-ab39-4106-a4ab-1ffc72ea966a",
+      "name": "Commercial Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map(item=>({json:{...item.json,\n    query:String(item.json.query||'').slice(0,150)}}));"
+      }
+    },
+    {
+      "id": "26cc913c-df83-4e5a-a966-58656cbb3269",
+      "name": "Search Request Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        -360
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>!item.json.action||item.json.action==='search');"
+      }
+    },
+    {
+      "id": "b555f8a5-2d2a-450d-a06e-0cf8f9ce12bb",
+      "name": "Packages Request Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        -240
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.kind===\"packages\");"
+      }
+    },
+    {
+      "id": "60939ed8-a5b9-416f-a8b1-f6650abf07b7",
+      "name": "Create Quote Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        -120
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.kind===\"quote_create\");"
+      }
+    },
+    {
+      "id": "4fc05b68-d426-44d4-aa87-951b9ed19397",
+      "name": "Get Quote Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.kind===\"quote_get\");"
+      }
+    },
+    {
+      "id": "f3324037-f32f-4a5f-a616-af1cff2111aa",
+      "name": "Change Quote Item Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        120
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.kind===\"quote_item\");"
+      }
+    },
+    {
+      "id": "958e1797-6497-456a-a30e-71404f17ee05",
+      "name": "Coverage Check Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        240
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>item.json.kind===\"coverage\");"
+      }
+    },
+    {
+      "id": "2b1ca320-cfef-433f-a34d-9c0456d6418c",
+      "name": "Search Catalog",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -80,
+        -360
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('catalog/search?q=' + encodeURIComponent($json.query)) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "565a70c4-33b7-4b5d-ae8c-c3ae8aed95cf",
+      "name": "List Approved Packages",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -80,
+        -240
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('catalog/packages') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "13ec1f0d-59bf-43cd-ae4a-e7bed07e59dd",
+      "name": "Create Quote",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -80,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('quotes') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({phone:$json.phone,conversationId:$json.conversationId,modality:$json.modality})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "6bb716c9-d797-40ae-a51d-7a7e39176d1d",
+      "name": "Get Quote",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -80,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('quotes/' + $json.quoteId + '?phone=' + encodeURIComponent($json.phone)) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9d18f2ea-8c3a-4a4f-a613-745f1daba82a",
+      "name": "Change Quote Item",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -80,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('quotes/' + $json.quoteId + '/items') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({phone:$json.phone,serviceId:$json.serviceId,action:$json.itemAction})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "034e0598-2326-484f-ace8-8d5f05142194",
+      "name": "Check Coverage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -80,
+        240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('coverage/check') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({phone:$json.phone,quoteId:$json.quoteId,municipality:$json.municipality,neighborhood:$json.neighborhood,address:$json.address})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "83d62ef5-01ec-43e4-ab26-38c28eaedf66",
+      "name": "Commercial Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    }
+  ],
+  "connections": {
+    "Commercial Input": {
+      "main": [
+        [
+          {
+            "node": "Commercial Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Commercial Request": {
+      "main": [
+        [
+          {
+            "node": "Search Request Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Packages Request Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Create Quote Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Quote Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Change Quote Item Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Coverage Check Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Request Only": {
+      "main": [
+        [
+          {
+            "node": "Search Catalog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Catalog": {
+      "main": [
+        [
+          {
+            "node": "Commercial Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Packages Request Only": {
+      "main": [
+        [
+          {
+            "node": "List Approved Packages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Approved Packages": {
+      "main": [
+        [
+          {
+            "node": "Commercial Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Quote Only": {
+      "main": [
+        [
+          {
+            "node": "Create Quote",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Quote": {
+      "main": [
+        [
+          {
+            "node": "Commercial Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Quote Only": {
+      "main": [
+        [
+          {
+            "node": "Get Quote",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Quote": {
+      "main": [
+        [
+          {
+            "node": "Commercial Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Change Quote Item Only": {
+      "main": [
+        [
+          {
+            "node": "Change Quote Item",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Change Quote Item": {
+      "main": [
+        [
+          {
+            "node": "Commercial Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Coverage Check Only": {
+      "main": [
+        [
+          {
+            "node": "Check Coverage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Coverage": {
+      "main": [
+        [
+          {
+            "node": "Commercial Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bogota",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": []
+}

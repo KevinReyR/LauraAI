@@ -133,7 +133,7 @@ export const integrationRoutes: FastifyPluginAsync = async (app) => {
       await client.query('BEGIN');
       const event = await client.query(
         `SELECT id,kind,payload,attempts FROM integration_outbox
-         WHERE ((status='pending' AND updated_at<now())
+         WHERE consumer_version=1 AND ((status='pending' AND updated_at<now())
            OR (status='failed' AND kind NOT LIKE 'whatsapp.%' AND updated_at<now()-make_interval(secs=>LEAST(300,attempts*30)))
            OR (status='processing' AND kind NOT LIKE 'whatsapp.%' AND updated_at<now()-interval '5 minutes'))
            AND attempts<5
@@ -316,10 +316,12 @@ export const integrationRoutes: FastifyPluginAsync = async (app) => {
        JOIN result_notices n ON n.id=nf.notice_id AND n.contact_id=f.contact_id
        JOIN contacts c ON c.id=n.contact_id
        JOIN conversations v ON v.contact_id=c.id AND v.mode='bot'
-       JOIN integration_outbox o ON o.id=$2 AND o.kind='whatsapp.document' AND o.status='processing'
+       JOIN integration_outbox o ON o.id=$2 AND o.kind='whatsapp.document'
+         AND o.consumer_version=1 AND o.status='processing'
        WHERE f.id=$1 AND o.payload->>'fileId'=f.id::text
          AND o.payload->>'noticeId'=n.id::text AND o.payload->>'to'=c.phone_e164
-         AND n.state IN ('requested','sent','failed') AND n.requested_at IS NOT NULL
+         AND n.consumer_version=1 AND n.state IN ('requested','sent','failed')
+         AND n.requested_at IS NOT NULL
          AND c.identity_verified_at IS NOT NULL AND c.consent_verified_at IS NOT NULL`, [id,eventId]
     );
     const file = found.rows[0];

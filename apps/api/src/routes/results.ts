@@ -53,8 +53,8 @@ export const resultRoutes: FastifyPluginAsync = async (app) => {
       await rename(temp, final);
       try {
         await db.query(
-          `INSERT INTO result_files (id,contact_id,original_name,storage_key,sha256,bytes,uploaded_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          `INSERT INTO result_files (id,contact_id,original_name,storage_key,sha256,bytes,uploaded_by,protected_confirmed)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,true)`,
           [id, contactId, name, `${id}.pdf`, hash.digest('hex'), stat.size, actor.id]
         );
       } catch (error) {

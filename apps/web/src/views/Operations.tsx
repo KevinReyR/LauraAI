@@ -2,17 +2,23 @@ import { useEffect, useState } from 'react';
 import type { Api } from '../api';
 
 type Event = {id:string;kind:string;status:'failed'|'processing';attempts:number;last_error:string|null;updated_at:string};
+type Monitoring = {queue:{pending:string;failed:string;oldest_pending_seconds:number|null};
+  incidents:Array<{id:string;workflow_name:string;error_code:string;severity:string;created_at:string}>};
 
 export default function Operations({api}:{api:Api}) {
   const [events,setEvents]=useState<Event[]>([]);
+  const [monitoring,setMonitoring]=useState<Monitoring|null>(null);
   const [confirmed,setConfirmed]=useState<Record<string,boolean>>({});
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState<string|null>(null);
 
   async function load() {
-    const response=await api.get<{items:Event[]}>('/operations/events');
-    setEvents(response.items);
+    const [response,health]=await Promise.all([
+      api.get<{items:Event[]}>('/operations/events'),
+      api.get<Monitoring>('/operations/v2/monitoring')
+    ]);
+    setEvents(response.items);setMonitoring(health);
   }
   useEffect(()=>{void load().catch(cause=>setError((cause as Error).message));},[api]);
 
@@ -39,6 +45,14 @@ export default function Operations({api}:{api:Api}) {
         {!events.length&&<tr><td colSpan={6} className="empty-cell">No hay incidencias registradas.</td></tr>}
       </tbody></table></div>
     </section>
+    {monitoring&&<section className="panel padded">
+      <div className="panel-heading"><div><p className="eyebrow">V2 · solo pruebas</p><h2>Salud de la cola e incidentes</h2></div></div>
+      <p>Eventos pendientes: <strong>{monitoring.queue.pending}</strong> · Fallidos: <strong>{monitoring.queue.failed}</strong> · Más antiguo: <strong>{monitoring.queue.oldest_pending_seconds==null?'—':`${Math.round(monitoring.queue.oldest_pending_seconds/60)} min`}</strong></p>
+      <div className="table-wrap"><table><thead><tr><th>Workflow</th><th>Código</th><th>Severidad</th><th>Fecha</th></tr></thead><tbody>
+        {monitoring.incidents.map(item=><tr key={item.id}><td>{item.workflow_name}</td><td>{item.error_code}</td><td>{item.severity}</td><td>{new Date(item.created_at).toLocaleString('es-CO',{timeZone:'America/Bogota'})}</td></tr>)}
+        {!monitoring.incidents.length&&<tr><td colSpan={4} className="empty-cell">No hay incidentes V2 registrados.</td></tr>}
+      </tbody></table></div>
+    </section>}
     {notice&&<p className="success" role="status">{notice}</p>}{error&&<p className="error" role="alert">{error}</p>}
   </div>;
 }

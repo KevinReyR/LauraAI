@@ -1,0 +1,228 @@
+{
+  "name": "SAINSA | Error Handler & Observability | V2",
+  "active": false,
+  "nodes": [
+    {
+      "id": "47dc1a87-40e1-4c0c-abcb-ddc8417dc780",
+      "name": "V2 Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -500,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7bdd6195-71cb-4c84-aef7-4434d9e5ee24",
+      "name": "V2 Metrics Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -500,
+        260
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d9c1b08b-3888-4124-a464-8ec94cf2c517",
+      "name": "Minimize Technical Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nreturn $input.all().map(item=>{\n  const v=item.json;\n  const workflowName=String(v.workflow?.name||'unknown').slice(0,100);\n  const errorCode=String(v.execution?.error?.name||'N8N_EXECUTION_ERROR')\n    .replace(/[^a-zA-Z0-9_.-]/g,'').slice(0,80)||'N8N_EXECUTION_ERROR';\n  return {json:{workflowName,errorCode,severity:'high',\n    correlationId:String(v.execution?.id||'').slice(0,100)}};\n});"
+      }
+    },
+    {
+      "id": "53674926-a4a8-448c-a2a1-990681e06d49",
+      "name": "Register Sanitized Incident",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -20,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/v2/incidents' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "ef8eb293-bc20-462d-acb6-73acbee268e8",
+      "name": "Read V2 Metrics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -260,
+        260
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/v2/metrics' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8aedd86a-38df-4f80-abf6-6221ab6b4015",
+      "name": "Evaluate Queue Health",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -20,
+        260
+      ],
+      "parameters": {
+        "jsCode": "\nreturn $input.all().map(item=>{\n  const metrics=item.json;\n  const pending=Number(metrics.outbox?.pending||0);\n  const oldest=Number(metrics.outbox?.oldest_pending_seconds||0);\n  const failed=Number(metrics.outbox?.failed||0);\n  return {json:{pending,failed,oldestPendingSeconds:oldest,\n    degraded:failed>0||oldest>900}};\n});"
+      }
+    },
+    {
+      "id": "080efe9c-33ec-4504-a5cd-a5c59aebc608",
+      "name": "Degradation Incident Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        210,
+        260
+      ],
+      "parameters": {
+        "jsCode": "\nconst out=[];\nfor(const item of $input.all()) {\n  if(!item.json.degraded) continue;\n  out.push({json:{workflowName:'WF-14 Metrics',errorCode:'QUEUE_DEGRADED',\n    severity:'high',correlationId:new Date().toISOString().slice(0,13)}});\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "e5d475a2-4aac-4e47-aa4e-8c457e623705",
+      "name": "Register Queue Degradation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        260
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/, '') + '/api/integration/v2/incidents' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "V2 Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Minimize Technical Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Minimize Technical Error": {
+      "main": [
+        [
+          {
+            "node": "Register Sanitized Incident",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "V2 Metrics Schedule": {
+      "main": [
+        [
+          {
+            "node": "Read V2 Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read V2 Metrics": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Queue Health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Queue Health": {
+      "main": [
+        [
+          {
+            "node": "Degradation Incident Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Degradation Incident Only": {
+      "main": [
+        [
+          {
+            "node": "Register Queue Degradation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "staticData": null,
+  "tags": []
+}
