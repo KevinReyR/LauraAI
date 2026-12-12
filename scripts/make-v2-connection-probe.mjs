@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 
-const [kind, credentialId, recipient] = process.argv.slice(2);
+const [kind, credentialId, third, fourth] = process.argv.slice(2);
+const recipient = kind === 'whatsapp' ? third : undefined;
+const outputPath = kind === 'whatsapp' ? fourth : third;
 if (!['openai', 'calendar-onsite', 'calendar-home', 'whatsapp'].includes(kind) ||
-    !/^[A-Za-z0-9_-]+$/.test(credentialId ?? '')) {
-  throw new Error('Usage: node make-v2-connection-probe.mjs KIND CREDENTIAL_ID [TEST_RECIPIENT]');
+    !/^[A-Za-z0-9_-]+$/.test(credentialId ?? '') || !outputPath) {
+  throw new Error('Usage: node make-v2-connection-probe.mjs KIND CREDENTIAL_ID [TEST_RECIPIENT] OUTPUT_PATH');
 }
 if (kind === 'whatsapp' && !/^\+?[0-9]{10,15}$/.test(recipient ?? '')) {
   throw new Error('WhatsApp probe requires a test recipient');
@@ -86,4 +89,5 @@ if (kind === 'openai') {
     credentials: {whatsAppApi: {id: credentialId, name: 'WhatsApp account'}}
   }, trigger.name);
 }
-process.stdout.write(JSON.stringify(workflow));
+writeFileSync(outputPath, JSON.stringify(workflow), {mode: 0o600});
+process.stdout.write(`Created inactive ${kind} probe.\n`);
