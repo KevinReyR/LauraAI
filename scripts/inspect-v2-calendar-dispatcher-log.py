@@ -2,8 +2,9 @@
 """Summarize a CLI execution without printing claim tokens or patient data."""
 import json
 from pathlib import Path
+import sys
 
-path = Path('.data/v2-calendar-dispatcher.log')
+path = Path(sys.argv[1] if len(sys.argv) > 1 else '.data/v2-calendar-dispatcher.log')
 raw = path.read_text(encoding='utf-8')
 start = raw.find('\n{\n')
 if start < 0:
