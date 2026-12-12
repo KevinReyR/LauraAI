@@ -10,7 +10,7 @@ const {v2Routes}=await import('../apps/api/src/routes/v2.js');
 const {v2OrchestratorRoutes}=await import('../apps/api/src/routes/v2-orchestrator.js');
 const {v2BookingRoutes}=await import('../apps/api/src/routes/v2-bookings.js');
 const {v2KnowledgeRoutes}=await import('../apps/api/src/routes/v2-knowledge.js');
-const {v2ReminderRoutes}=await import('../apps/api/src/routes/v2-reminders.js');
+const {v2ReminderRoutes,APPOINTMENT_REMINDER_TEXT}=await import('../apps/api/src/routes/v2-reminders.js');
 const {v2ResultRoutes}=await import('../apps/api/src/routes/v2-results.js');
 const {v2CalendarRoutes}=await import('../apps/api/src/routes/v2-calendar.js');
 const {v2OperationsRoutes}=await import('../apps/api/src/routes/v2-operations.js');
@@ -552,23 +552,38 @@ try {
   process.env.SAINSA_V2_RESULTS_ENABLED='false';
   const reminder=await post('/reminders/enqueue',{});
   assert.equal(reminder.json().enabled,false);
-  await db.query(`UPDATE v2_reminder_policy SET enabled=true,approved_text='Recordatorio aprobado'
-    WHERE key='advance'`);
+  await db.query(`UPDATE v2_reminder_policy SET enabled=true,approved_text=$1
+    WHERE key='advance'`,[APPOINTMENT_REMINDER_TEXT]);
   const reminders=await db.query<{id:string}>(`INSERT INTO appointments
-    (contact_id,service_id,kind,location_id,rule_id,starts_at,ends_at)
+    (contact_id,service_id,kind,location_id,rule_id,starts_at,ends_at,sync_state)
     SELECT $1,$2,'sede',$3,$4,now()+interval '24 hours 5 minutes',
-      now()+interval '24 hours 35 minutes' FROM generate_series(1,100) RETURNING id`,
+      now()+interval '24 hours 35 minutes','synced' FROM generate_series(1,100) RETURNING id`,
     [first.message.contactId,service,location,oldRule]);
   for(const row of reminders.rows) await db.query(`INSERT INTO integration_outbox
-    (kind,dedupe_key,payload,consumer_version) VALUES('calendar.upsert',$1,$2,2)`,
+    (kind,dedupe_key,payload,consumer_version,status) VALUES('calendar.upsert',$1,$2,2,'done')`,
     [`test-reminder-calendar:${row.id}`,JSON.stringify({appointmentId:row.id})]);
   process.env.SAINSA_V2_REMINDERS_ENABLED='true';
   process.env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE='template_ficticia';
   const reminderBatch=await post('/reminders/enqueue',{});
   assert.equal(reminderBatch.statusCode,200,reminderBatch.body);
   assert.equal(reminderBatch.json().queued,100);
+  const reminderPayload=(await db.query<{payload:{date:string;time:string;modality:string;policyKey:string}}>(
+    `SELECT payload FROM integration_outbox WHERE consumer_version=2
+      AND kind='whatsapp.appointment.reminder' LIMIT 1`)).rows[0]!.payload;
+  assert.match(reminderPayload.date,/^\d\d\/\d\d\/\d{4}$/);
+  assert.match(reminderPayload.time,/^\d\d:\d\d (AM|PM)$/);
+  assert.equal(reminderPayload.modality,'sede');
+  assert.equal(reminderPayload.policyKey,'advance');
   const reminderAgain=await post('/reminders/enqueue',{});
   assert.equal(reminderAgain.json().queued,0);
+  const reminderClaim=await post('/outbox/claim',{kind:'whatsapp.appointment.reminder',limit:1});
+  const reminderEvent=reminderClaim.json().items[0];
+  assert.ok(reminderEvent);
+  await db.query("UPDATE v2_reminder_policy SET enabled=false WHERE key='advance'");
+  const reminderAuthorization=await post(`/outbox/${reminderEvent.id}/authorize`,
+    {claimToken:reminderEvent.claim_token});
+  assert.equal(reminderAuthorization.json().authorized,false);
+  assert.equal(reminderAuthorization.json().reason,'REMINDER_OBSOLETE');
   process.env.SAINSA_V2_REMINDERS_ENABLED='false';
 
   const doc=(await db.query<{id:string}>(`INSERT INTO knowledge_documents

@@ -16,6 +16,8 @@ const deliveryPath = fileURLToPath(new URL('../../../db/006_v2_delivery.sql', im
 await db.query(await readFile(deliveryPath, 'utf8'));
 const homeOperationsPath = fileURLToPath(new URL('../../../db/007_v2_home_operations.sql', import.meta.url));
 await db.query(await readFile(homeOperationsPath, 'utf8'));
+const remindersPath = fileURLToPath(new URL('../../../db/008_v2_appointment_reminders.sql', import.meta.url));
+await db.query(await readFile(remindersPath, 'utf8'));
 
 const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
 const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;

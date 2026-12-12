@@ -1,6 +1,6 @@
 # Corte V2 en producción
 
-**Fecha:** 12 de diciembre de 2026. **Estado:** despliegue técnico activo; aceptación de WhatsApp entrante real pendiente en este corte.
+**Fecha:** 12 de diciembre de 2026. **Estado:** despliegue técnico activo; saludo real recibido y respondido. Recordatorios de citas en preparación.
 
 ## Despliegue realizado
 
@@ -8,7 +8,8 @@
 - Las migraciones 001 y 003–007 se probaron primero sobre una copia de la base V1 y luego se aplicaron a producción. No se borraron tablas ni datos V1.
 - El n8n de producción conserva los tres flujos SAINSA V1 inactivos y los 13 flujos ajenos activos. Se importaron 14 flujos V2 con las credenciales `WhatsApp OAuth account 2` (entrada), `WhatsApp account` (salida), `OpenAi account` y `Google Calendar account`. Hay 12 flujos V2 publicados. WF-09 (resultados) y WF-10 (recordatorios) permanecen inactivos.
 - La API tiene `SAINSA_V2_RESULTS_ENABLED=false`, `SAINSA_V2_REMINDERS_ENABLED=false` y `SAINSA_REMINDERS_ENABLED=false`. Usa los dos calendarios de prueba suministrados por SAINSA. La plantilla, las tarifas, zonas y preparaciones oficiales aún no están aprobadas; los 21 servicios y la sede actual están marcados como datos de prueba.
-- El disparador WF-01 usa un `webhookId` estable. Tras corregirlo, n8n informó la activación del gateway y su ruta HTTPS devolvió HTTP 200. Todavía debe verificarse un mensaje real entrante y su respuesta en el teléfono.
+- El disparador WF-01 usa un `webhookId` estable. El 12 de diciembre entró un «Hola» real por Meta: la API registró inbound, procesamiento y despacho con HTTP 200; el usuario confirmó en su teléfono el saludo «Buen día, te saludamos de SAINSA IPS, ¿En qué podemos ayudarte el día de hoy?».
+- Se creó en Meta la plantilla de utilidad `sainsa_recordatorio_cita_v2|es_CO` para avisos de citas a 24 y 2 horas; quedó **PENDING** al crearla. El contenido no incluye instrucciones de preparación. WF-10, la variable de envío y las políticas deben permanecer apagadas hasta que Meta la apruebe y pase la prueba conectada.
 - El panel V2 se publicó manualmente en [Netlify](https://sensational-cat-5f1164.netlify.app/) como despliegue `6b1d9728771d0b53209186c2`. El HTML público carga el paquete V2, la ruta `/agenda` responde HTTP 200 y el preflight CORS de la API acepta el origen del panel.
 
 ## Evidencia y respaldo
@@ -26,7 +27,7 @@ En el VPS, `/opt/sainsa-v2-backups/20261212-precutover` contiene un `pg_dump` de
 
 ## Pendientes de aceptación
 
-- Confirmar un mensaje real por Meta desde el número de pruebas hasta WF-01, API, WF-02, WF-11 y entrega al teléfono.
+- Verificar en la API los identificadores y estados de entrega del saludo real; el usuario ya confirmó la recepción en el teléfono.
 - Validar con una sesión de personal las vistas V2 del panel y su operación sobre datos reales aprobados.
-- Aprobar tarifas, zonas, preparaciones, plantillas de WhatsApp y retención antes de habilitar avisos, resultados y recordatorios reales.
+- Obtener la aprobación de Meta y validar el envío de la nueva plantilla antes de habilitar recordatorios de citas. Preparaciones, resultados, tarifas, zonas y retención siguen pendientes de sus propias aprobaciones.
 - Completar las filas parciales de [la matriz de aceptación](v2-acceptance-matrix.md); no declarar cierre integral mientras sigan pendientes.

@@ -38,6 +38,14 @@ for(const [file,route] of [['wf-05-sede-appointments.json','Run On-site Booking'
   assert.equal((await run(child,action,[{json:{action:'offer'}}])).length,0);
 }
 const dispatcher=await flow('wf-11-outbox-dispatcher.json');
+const reminderNode=dispatcher.nodes.find(node=>node.name==='Send Approved Reminder Template');
+assert.equal(reminderNode?.parameters.template,'={{ $env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE }}');
+assert.deepEqual(reminderNode?.parameters.components.component[0].bodyParameters.parameter
+  .map(parameter=>parameter.text),[
+    '={{ $json.payload.date }}',
+    '={{ $json.payload.time }}',
+    '={{ $json.payload.modality }}'
+  ]);
 const events=await run(dispatcher,'Each V2 Event',[{json:{items:[
   {id:'1',kind:'whatsapp.assistant.reply'},
   {id:'2',kind:'calendar.upsert'},

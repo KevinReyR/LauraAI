@@ -428,7 +428,12 @@ const dispatcher=[schedule('V2 Dispatcher Schedule',-900,0),
     textBody:expr("$json.payload.text || 'Tu cita con SAINSA IPS ha sido actualizada. Consulta este chat para más información.'")},20,-480),
   wa('Send Approved Reminder Template',{operation:'sendTemplate',
     recipientPhoneNumber:expr('$json.payload.to'),
-    template:expr('$env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE')},20,-360),
+    template:expr('$env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE'),
+    components:{component:[{type:'body',bodyParameters:{parameter:[
+      {type:'text',text:expr('$json.payload.date')},
+      {type:'text',text:expr('$json.payload.time')},
+      {type:'text',text:expr('$json.payload.modality')}
+    ]}}]}},20,-360),
   wa('Send V2 Result Notice',{operation:'sendTemplate',
     recipientPhoneNumber:expr('$json.payload.to'),template:expr('$env.SAINSA_RESULT_TEMPLATE')},20,-240),
   api('Download V2 PDF','GET',"'files/' + $json.payload.fileId + '?eventId=' + $json.id + '&claimToken=' + $json.claim_token",20,0,

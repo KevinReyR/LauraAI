@@ -285,7 +285,30 @@
         "phoneNumberId": "={{ $env.SAINSA_WA_PHONE_ID }}",
         "operation": "sendTemplate",
         "recipientPhoneNumber": "={{ $json.payload.to }}",
-        "template": "={{ $env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE }}"
+        "template": "={{ $env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE }}",
+        "components": {
+          "component": [
+            {
+              "type": "body",
+              "bodyParameters": {
+                "parameter": [
+                  {
+                    "type": "text",
+                    "text": "={{ $json.payload.date }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $json.payload.time }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $json.payload.modality }}"
+                  }
+                ]
+              }
+            }
+          ]
+        }
       },
       "credentials": {
         "whatsAppApi": {

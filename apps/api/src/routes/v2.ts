@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { APPOINTMENT_REMINDER_TEXT } from './v2-reminders.js';
 import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { db } from '../db.js';
 import { ApiError, phone, requireStaff, requireWorkflow, sha256, text, uuid } from '../security.js';
@@ -45,10 +46,17 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
       if(!valid.rowCount) return {authorized:false,reason:'RESULT_AUTHORIZATION_CHANGED'};
     }
     if(kind==='whatsapp.appointment.reminder'){
+      if(process.env.SAINSA_V2_REMINDERS_ENABLED!=='true'||
+        !process.env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE)
+        return {authorized:false,reason:'REMINDERS_DISABLED'};
       const valid=await db.query(`SELECT 1 FROM appointments a JOIN contacts c ON c.id=a.contact_id
+        JOIN v2_reminder_policy p ON p.key=$4
         WHERE a.id::text=$1 AND a.status='confirmed' AND a.starts_at::text=$2
-          AND c.phone_e164=$3 AND c.consent_verified_at IS NOT NULL`,
-        [payload.appointmentId,payload.startsAt,recipient]);
+          AND a.sync_state='synced' AND c.phone_e164=$3
+          AND c.consent_verified_at IS NOT NULL AND c.consent_form_date IS NOT NULL
+          AND p.enabled=true AND p.approved_text=$5`,
+        [payload.appointmentId,payload.startsAt,recipient,payload.policyKey,
+          APPOINTMENT_REMINDER_TEXT]);
       if(!valid.rowCount) return {authorized:false,reason:'REMINDER_OBSOLETE'};
     }
     return {authorized:true};
