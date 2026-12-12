@@ -27,6 +27,12 @@ Las conexiones y el saludo sintético no validaban por sí solos una reserva. Lo
 - WF-11 reclamó de nuevo el evento `calendar.upsert` fallido, ejecutó WF-12 y completó el outbox como `done`. PostgreSQL mostró `sync_state=synced` y `calendar_event_id=sainsaa0f1a635eb9d463d8f3cef0690e6c3be`. El evento se consultó en Google y existe. Tras cada probe se restauraron y verificaron los 14 flujos inactivos.
 - Los probes técnicos crearon y eliminaron eventos temporales en ambos calendarios. Aún falta una reserva domiciliaria completa con WF-06 y WF-11, además de reprogramación, cancelación, webhook entrante real y confirmación de entrega de WhatsApp.
 
+### Intento de reserva domiciliaria del 12 de diciembre
+
+Se inició `run-v2-isolated-probe.sh` con el contacto ficticio `+573110000001` y la solicitud «Quiero agendar DEMO: Hemograma piloto a domicilio para 2026-12-15». Después del reinicio de Codex, Hostinger Connector confirmó que los cuatro contenedores aislados seguían activos. Sus registros de API muestran que el 12 de diciembre, entre las 17:17:12 y las 17:17:15 UTC, `/api/integration/v2/inbound`, `/api/integration/v2/messages/claim` y `/api/integration/v2/messages/:id/respond` devolvieron HTTP 200. El registro de n8n muestra un reinicio y que volvió a estar listo a las 17:17:24 UTC.
+
+Esta evidencia confirma recepción y procesamiento de la entrada sintética, pero no revela el texto de la respuesta, ofertas, cita, evento en Calendar, cola de salida ni los estados `active` de los 14 flujos. La prueba domiciliaria conectada permanece **sin verificar**. Antes de otro probe hay que comprobar esos estados y retirar cualquier salida dirigida al contacto ficticio. Hostinger Connector permite consultar el proyecto, contenedores y registros, pero no ofrece una operación para consultar PostgreSQL o ejecutar los scripts de inspección dentro del VPS. No se usó el navegador ni se cambió la instancia de producción para esta revisión.
+
 ## Pruebas por niveles
 
 1. Confirmar salud de API y n8n, migraciones y datos de ejemplo; comprobar que no hay publicaciones ni puertos públicos nuevos.
