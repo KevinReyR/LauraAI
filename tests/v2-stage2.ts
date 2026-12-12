@@ -47,7 +47,7 @@ async function processMessage(body:string){
   return {message,result:result.json() as {response:string;intents:string[];stage:string}};
 }
 async function processForPhone(number:string,body:string,context:Record<string,unknown>,
-  intent='exam_search'){
+  intent:string|null='exam_search'){
   const inbound=await post('/inbound',{events:[{eventType:'message',
     externalId:randomUUID(),phone:number,messageType:'text',body}]});
   assert.equal(inbound.statusCode,200,inbound.body);
@@ -57,7 +57,7 @@ async function processForPhone(number:string,body:string,context:Record<string,u
   const item=claimed.json().items.find((value:{id:string})=>value.id===message.messageId);
   assert.ok(item);
   const answered=await post(`/messages/${message.messageId}/respond`,{
-    claimToken:item.processing_token,ai:{intents:[intent]},context});
+    claimToken:item.processing_token,...(intent?{ai:{intents:[intent]}}:{}),context});
   assert.equal(answered.statusCode,200,answered.body);
   return {message,response:answered.json().response as string};
 }
@@ -88,6 +88,17 @@ try {
   const service=(await db.query<{id:string}>(`INSERT INTO services
     (name,category,price_cop,duration_minutes,is_test) VALUES
     ('Hemograma','clinico',25000,30,true) RETURNING id`)).rows[0]!.id;
+  const pricePhone='+57312'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  const priceAnswer=await processForPhone(pricePhone,
+    'Quisiera hacerme un hemograma, que precio tiene?',{},null);
+  assert.match(priceAnswer.response,/Encontré Hemograma.*tarifa está pendiente de confirmación/i);
+  const faqPhone='+57313'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  const missingKnowledge=await processForPhone(faqPhone,'Cuál es la política de acceso?',{},'faq');
+  assert.match(missingKnowledge.response,/Te comunico con Recepción/);
+  const handoffReply=await db.query<{payload:{handoff:boolean}}>(
+    'SELECT payload FROM integration_outbox WHERE dedupe_key=$1',
+    [`v2-reply:${missingKnowledge.message.messageId}`]);
+  assert.equal(handoffReply.rows[0]!.payload.handoff,true);
   const location=(await db.query<{id:string}>(`INSERT INTO locations(name,address,is_test)
     VALUES('Sede ficticia','Calle 1',true) RETURNING id`)).rows[0]!.id;
   const oldRule=(await db.query<{id:string}>(`INSERT INTO availability_rules

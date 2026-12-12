@@ -31,7 +31,7 @@ export function classifyV2(value: string): Intent[] {
   else if (has(input,/\b(agendar|reservar|quiero una cita|necesito una cita|cita para)\b/))
     intents.push(has(input,/\b(domicilio|casa)\b/)?'home_booking':'onsite_booking');
   if (has(input,/\b(resultado|pdf|informe)\b/)) intents.push('results_query');
-  if (has(input,/\b(precio|cuanto cuesta|cotiza|examen|hemograma|glucosa|creatinina|paquete)\b/)) intents.push('exam_search');
+  if (has(input,/\b(precio|costo|tarifa|cuanto cuesta|cuanto vale|cotiz\w*|examen|hemograma|glucosa|creatinina|paquete)\b/)) intents.push('exam_search');
   if (has(input,/\b(horario|sede|ubicacion|direccion|medio de pago|convenio|preparacion)\b/)) intents.push('faq');
   if (!intents.length && has(input,/^(hola|buenos dias|buen dia|buenas|buenas tardes|saludos)[!., ]*$/)) intents.push('greeting');
   return intents.length ? intents : ['unknown'];
@@ -441,7 +441,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
           if (services.rows.length!==selectedServices.length) {
             response='Uno de los exámenes ya no está disponible. Indícame cuáles deseas cotizar.';
           } else if (services.rows.some(row=>row.is_test)) {
-            response=`Encontré ${services.rows.map(row=>row.name).join(', ')}. La tarifa de prueba está pendiente de validación; Recepción puede confirmarla.`;
+            response=`Encontré ${services.rows.map(row=>row.name).join(', ')}. La tarifa está pendiente de confirmación; Recepción puede indicarte el valor vigente.`;
           } else {
             const existing=quoteId?await client.query(`SELECT id FROM v2_quotes WHERE id=$1
               AND contact_id=$2 AND status='draft' AND expires_at>now() FOR UPDATE`,
@@ -527,7 +527,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       await client.query(`INSERT INTO integration_outbox(kind,dedupe_key,payload,consumer_version,priority)
         VALUES('whatsapp.assistant.reply',$1,$2,2,10) ON CONFLICT(dedupe_key) DO NOTHING`,
         [`v2-reply:${id}`,JSON.stringify({messageId:id,conversationId:current.conversation_id,
-          to:person.phone_e164,text:response})]);
+          to:person.phone_e164,text:response,handoff:nextIntent==='human_handoff'})]);
       await client.query(`UPDATE messages SET processing_status='processed',processed_at=now(),
         processing_token=NULL,processing_locked_until=NULL,processing_error=NULL WHERE id=$1`,[id]);
       await client.query(`INSERT INTO audit_log(actor_id,action,entity_type,entity_id,detail)

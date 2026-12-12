@@ -4,18 +4,19 @@ import {Script} from 'node:vm';
 
 async function flow(name){return JSON.parse(await readFile(new URL(`../workflows/v2/${name}`,
   import.meta.url),'utf8'));}
-async function run(workflow,name,items){
+async function run(workflow,name,items,refs){
   const item=workflow.nodes.find(node=>node.name===name);
   assert.ok(item,`Missing node ${name}`);
-  const fn=new Script(`(async function($input){${item.parameters.jsCode}\n})`).runInNewContext();
-  return fn({all:()=>items});
+  const fn=new Script(`(async function($input,$){${item.parameters.jsCode}\n})`).runInNewContext();
+  return fn({all:()=>items},refs);
 }
 const orchestrator=await flow('wf-02-ai-orchestrator.json');
 const messages=[{json:{id:'a',body:'Hola'}},{json:{id:'b',body:'Necesito cita de hemograma patient@test.invalid'}},
-  {json:{id:'c',body:'Quiero mis resultados'}}];
+  {json:{id:'c',body:'Quiero mis resultados'}},
+  {json:{id:'d',body:'Quisiera hacerme un hemograma, que precio tiene?'}}];
 const quick=await run(orchestrator,'Quick Response Only',messages);
 const model=await run(orchestrator,'Needs Intent Model',messages);
-assert.deepEqual(quick.map(item=>item.json.id),['a','c']);
+assert.deepEqual(quick.map(item=>item.json.id),['a','c','d']);
 assert.deepEqual(model.map(item=>item.json.id),['b']);
 assert.ok(!model[0].json.safeBody.includes('patient@test.invalid'));
 const classified=[{json:{ai:{intents:['onsite_booking']}}},
@@ -38,6 +39,13 @@ for(const [file,route] of [['wf-05-sede-appointments.json','Run On-site Booking'
   assert.equal((await run(child,action,[{json:{action:'offer'}}])).length,0);
 }
 const dispatcher=await flow('wf-11-outbox-dispatcher.json');
+const authorizationInputs=[{json:{authorized:true}},{json:{authorized:false}}];
+const claimedEvents=[{json:{id:'staff'}},{json:{id:'reply'}}];
+const eventRefs=()=>({all:()=>claimedEvents});
+assert.deepEqual((await run(dispatcher,'Authorized V2 Event',authorizationInputs,eventRefs))
+  .map(item=>item.json.id),['staff']);
+assert.deepEqual((await run(dispatcher,'Obsolete V2 Event',authorizationInputs,eventRefs))
+  .map(item=>item.json.id),['reply']);
 const reminderNode=dispatcher.nodes.find(node=>node.name==='Send Approved Reminder Template');
 assert.equal(reminderNode?.parameters.template,'={{ $env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE }}');
 assert.deepEqual(reminderNode?.parameters.components.component[0].bodyParameters.parameter

@@ -99,7 +99,7 @@
         -100
       ],
       "parameters": {
-        "jsCode": "return $input.all().flatMap((item,index)=>\n    item.json.authorized?[{json:$('Each V2 Event').item.json,pairedItem:{item:index}}]:[]);"
+        "jsCode": "return $input.all().flatMap((item,index)=>\n    item.json.authorized?[{json:$('Each V2 Event').all()[index].json,pairedItem:{item:index}}]:[]);"
       }
     },
     {
@@ -112,7 +112,7 @@
         100
       ],
       "parameters": {
-        "jsCode": "return $input.all().flatMap((item,index)=>\n    item.json.authorized?[]:[{json:$('Each V2 Event').item.json,pairedItem:{item:index}}]);"
+        "jsCode": "return $input.all().flatMap((item,index)=>\n    item.json.authorized?[]:[{json:$('Each V2 Event').all()[index].json,pairedItem:{item:index}}]);"
       }
     },
     {

@@ -83,7 +83,7 @@
         -160
       ],
       "parameters": {
-        "jsCode": "return $input.all().filter(item=>{\n    const body=String(item.json.body||'');\n    const safe=/cita|agend|precio|examen|paquete|horario|sede|domicilio|convenio|pago|direcci[oó]n/i.test(body)\n      && !/resultado|pdf|hemoglobina|glucemia|positivo|negativo|diagn[oó]stico|medicamento|interpreta|urgencia|emergencia/i.test(body)\n      && !/^(hola|buenos dias|buen dia|buenas|saludos|si|sí|enviar|[0-9]{6})[!., ]*$/i.test(body.trim());\n    return !safe;\n  });"
+        "jsCode": "return $input.all().filter(item=>{\n    const body=String(item.json.body||'');\n    const explicitPrice=/(precio|costo|tarifa|cu[aá]nto cuesta|cu[aá]nto vale|cotiz[a-z]*)/i.test(body);\n    const safe=/cita|agend|precio|examen|paquete|horario|sede|domicilio|convenio|pago|direcci[oó]n/i.test(body)\n      && !/resultado|pdf|hemoglobina|glucemia|positivo|negativo|diagn[oó]stico|medicamento|interpreta|urgencia|emergencia/i.test(body)\n      && !/^(hola|buenos dias|buen dia|buenas|saludos|si|sí|enviar|[0-9]{6})[!., ]*$/i.test(body.trim());\n    return !safe||explicitPrice;\n  });"
       }
     },
     {
@@ -96,7 +96,7 @@
         160
       ],
       "parameters": {
-        "jsCode": "return $input.all().flatMap((item,index)=>{\n    const body=String(item.json.body||'');\n    const safe=/cita|agend|precio|examen|paquete|horario|sede|domicilio|convenio|pago|direcci[oó]n/i.test(body)\n      && !/resultado|pdf|hemoglobina|glucemia|positivo|negativo|diagn[oó]stico|medicamento|interpreta|urgencia|emergencia/i.test(body)\n      && !/^(hola|buenos dias|buen dia|buenas|saludos|si|sí|enviar|[0-9]{6})[!., ]*$/i.test(body.trim());\n    return safe\n      ?[{json:{...item.json,safeBody:body.slice(0,1000)\n        .replace(/[0-9]{7,}/g,'[número]').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}/g,'[correo]')},pairedItem:{item:index}}]\n      :[];\n  });"
+        "jsCode": "return $input.all().flatMap((item,index)=>{\n    const body=String(item.json.body||'');\n    const explicitPrice=/(precio|costo|tarifa|cu[aá]nto cuesta|cu[aá]nto vale|cotiz[a-z]*)/i.test(body);\n    const safe=/cita|agend|precio|examen|paquete|horario|sede|domicilio|convenio|pago|direcci[oó]n/i.test(body)\n      && !/resultado|pdf|hemoglobina|glucemia|positivo|negativo|diagn[oó]stico|medicamento|interpreta|urgencia|emergencia/i.test(body)\n      && !/^(hola|buenos dias|buen dia|buenas|saludos|si|sí|enviar|[0-9]{6})[!., ]*$/i.test(body.trim());\n    return safe&&!explicitPrice\n      ?[{json:{...item.json,safeBody:body.slice(0,1000)\n        .replace(/[0-9]{7,}/g,'[número]').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}/g,'[correo]')},pairedItem:{item:index}}]\n      :[];\n  });"
       }
     },
     {

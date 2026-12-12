@@ -60,17 +60,19 @@ await save('wf-02-ai-orchestrator.json','AI Orchestrator & Conversation State',[
     .map(message=>({json:message,pairedItem:{item:index}})));`),
   code('Quick Response Only',-80,-160,`return $input.all().filter(item=>{
     const body=String(item.json.body||'');
+    const explicitPrice=/(precio|costo|tarifa|cu[aá]nto cuesta|cu[aá]nto vale|cotiz[a-z]*)/i.test(body);
     const safe=/cita|agend|precio|examen|paquete|horario|sede|domicilio|convenio|pago|direcci[oó]n/i.test(body)
       && !/resultado|pdf|hemoglobina|glucemia|positivo|negativo|diagn[oó]stico|medicamento|interpreta|urgencia|emergencia/i.test(body)
       && !/^(hola|buenos dias|buen dia|buenas|saludos|si|sí|enviar|[0-9]{6})[!., ]*$/i.test(body.trim());
-    return !safe;
+    return !safe||explicitPrice;
   });`),
   code('Needs Intent Model',-80,160,`return $input.all().flatMap((item,index)=>{
     const body=String(item.json.body||'');
+    const explicitPrice=/(precio|costo|tarifa|cu[aá]nto cuesta|cu[aá]nto vale|cotiz[a-z]*)/i.test(body);
     const safe=/cita|agend|precio|examen|paquete|horario|sede|domicilio|convenio|pago|direcci[oó]n/i.test(body)
       && !/resultado|pdf|hemoglobina|glucemia|positivo|negativo|diagn[oó]stico|medicamento|interpreta|urgencia|emergencia/i.test(body)
       && !/^(hola|buenos dias|buen dia|buenas|saludos|si|sí|enviar|[0-9]{6})[!., ]*$/i.test(body.trim());
-    return safe
+    return safe&&!explicitPrice
       ?[{json:{...item.json,safeBody:body.slice(0,1000)
         .replace(/[0-9]{7,}/g,'[número]').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}/g,'[correo]')},pairedItem:{item:index}}]
       :[];
@@ -402,9 +404,9 @@ const dispatcher=[schedule('V2 Dispatcher Schedule',-900,0),
   api('Authorize V2 Event','POST',"'outbox/' + $json.id + '/authorize'",-240,0,
     '({claimToken:$json.claim_token})'),
   code('Authorized V2 Event',-20,-100,`return $input.all().flatMap((item,index)=>
-    item.json.authorized?[{json:$('Each V2 Event').item.json,pairedItem:{item:index}}]:[]);`),
+    item.json.authorized?[{json:$('Each V2 Event').all()[index].json,pairedItem:{item:index}}]:[]);`),
   code('Obsolete V2 Event',-20,100,`return $input.all().flatMap((item,index)=>
-    item.json.authorized?[]:[{json:$('Each V2 Event').item.json,pairedItem:{item:index}}]);`),
+    item.json.authorized?[]:[{json:$('Each V2 Event').all()[index].json,pairedItem:{item:index}}]);`),
   api('Complete Obsolete Event','POST',"'outbox/' + $json.id + '/complete'",200,100,
     '({claimToken:$json.claim_token,success:true,obsolete:true})'),
   code('Text Event Only',-220,-480,`return $input.all().filter(item=>[
