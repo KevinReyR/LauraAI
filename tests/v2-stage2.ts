@@ -576,6 +576,27 @@ try {
   assert.equal(reminderPayload.policyKey,'advance');
   const reminderAgain=await post('/reminders/enqueue',{});
   assert.equal(reminderAgain.json().queued,0);
+  await db.query(`UPDATE v2_reminder_policy SET enabled=true,approved_text=$1
+    WHERE key='near'`,[APPOINTMENT_REMINDER_TEXT]);
+  const homeRule=(await db.query<{id:string}>(`INSERT INTO availability_rules
+    (kind,service_id,weekday,start_time,end_time) VALUES('domicilio',$1,0,'08:00','12:00')
+    RETURNING id`,[service])).rows[0]!.id;
+  const homeReminder=(await db.query<{id:string}>(`INSERT INTO appointments
+    (contact_id,service_id,kind,rule_id,starts_at,ends_at,sync_state,address)
+    VALUES($1,$2,'domicilio',$3,now()+interval '2 hours 5 minutes',
+      now()+interval '2 hours 35 minutes','synced','Dirección ficticia') RETURNING id`,
+    [first.message.contactId,service,homeRule])).rows[0]!.id;
+  await db.query(`INSERT INTO integration_outbox
+    (kind,dedupe_key,payload,consumer_version,status)
+    VALUES('calendar.upsert',$1,$2,2,'done')`,['test-reminder-home:'+homeReminder,
+    JSON.stringify({appointmentId:homeReminder})]);
+  assert.equal((await post('/reminders/enqueue',{})).json().queued,1);
+  const homePayload=(await db.query<{payload:{modality:string;policyKey:string}}>(
+    `SELECT payload FROM integration_outbox WHERE consumer_version=2
+      AND kind='whatsapp.appointment.reminder' AND payload->>'appointmentId'=$1`,
+    [homeReminder])).rows[0]!.payload;
+  assert.equal(homePayload.modality,'domicilio');
+  assert.equal(homePayload.policyKey,'near');
   const reminderClaim=await post('/outbox/claim',{kind:'whatsapp.appointment.reminder',limit:1});
   const reminderEvent=reminderClaim.json().items[0];
   assert.ok(reminderEvent);
