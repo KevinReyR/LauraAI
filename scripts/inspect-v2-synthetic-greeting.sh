@@ -21,6 +21,12 @@ docker exec "$db_container" psql -U sainsa_validation -d sainsa_v2_validation \
   WHERE o.consumer_version=2 AND o.payload->>'to'='$phone'
   ORDER BY o.created_at DESC LIMIT 8;"
 
+docker exec "$db_container" psql -U sainsa_validation -d sainsa_v2_validation \
+  -v ON_ERROR_STOP=1 -P pager=off -c "
+  SELECT o.kind,o.status,o.payload->>'to' AS recipient,count(*) AS events
+  FROM integration_outbox o WHERE o.consumer_version=2 AND o.status='pending'
+  GROUP BY o.kind,o.status,o.payload->>'to' ORDER BY o.kind,recipient;"
+
 docker exec "$n8n_container" n8n export:workflow --all --output=/tmp/v2-inspection.json >/dev/null
 tmp_file="$(mktemp)"
 trap 'rm -f "$tmp_file"; docker exec -u 0 "$n8n_container" rm -f /tmp/v2-inspection.json >/dev/null 2>&1' EXIT

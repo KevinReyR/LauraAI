@@ -2,16 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 
 const [kind, credentialId, third, fourth, fifth] = process.argv.slice(2);
-const recipient = kind === 'whatsapp' ? third : undefined;
-const outputPath = kind === 'whatsapp' ? fourth : third;
-const workflowId = kind === 'whatsapp' ? fifth : fourth;
-if (!['openai', 'calendar-onsite', 'calendar-home', 'whatsapp', 'synthetic-greeting'].includes(kind) ||
+const requiresRecipient = kind === 'whatsapp' || kind === 'synthetic-live-greeting';
+const recipient = requiresRecipient ? third : undefined;
+const outputPath = requiresRecipient ? fourth : third;
+const workflowId = requiresRecipient ? fifth : fourth;
+if (!['openai', 'calendar-onsite', 'calendar-home', 'whatsapp', 'synthetic-greeting', 'synthetic-live-greeting'].includes(kind) ||
     !/^[A-Za-z0-9_-]+$/.test(credentialId ?? '') || !outputPath ||
     !/^[A-Za-z0-9_-]+$/.test(workflowId ?? '')) {
   throw new Error('Usage: node make-v2-connection-probe.mjs KIND CREDENTIAL_ID [TEST_RECIPIENT] OUTPUT_PATH WORKFLOW_ID');
 }
-if (kind === 'whatsapp' && !/^\+?[0-9]{10,15}$/.test(recipient ?? '')) {
-  throw new Error('WhatsApp probe requires a test recipient');
+if (requiresRecipient && !/^\+?[0-9]{10,15}$/.test(recipient ?? '')) {
+  throw new Error('Probe requires a test recipient');
 }
 
 const onsite = '73b6dd92334b25014358b8646d234f46865d5e1593ff7a3ef693650bd100c820@group.calendar.google.com';
@@ -76,7 +77,7 @@ if (kind === 'openai') {
       id: credentialId, name: 'Google Calendar account'
     }}
   }, 'Create Fictitious Event');
-} else if (kind === 'synthetic-greeting') {
+} else if (kind === 'synthetic-greeting' || kind === 'synthetic-live-greeting') {
   append({
     id: randomUUID(), name: 'Register Fictitious Greeting',
     type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2,
@@ -89,7 +90,7 @@ if (kind === 'openai') {
         value: '={{ $env.SAINSA_WORKFLOW_SECRET }}'}]},
       sendBody: true, specifyBody: 'json',
       jsonBody: JSON.stringify({events: [{eventType: 'message',
-        externalId: randomUUID(), phone: '+573110000001',
+        externalId: randomUUID(), phone: recipient ?? '+573110000001',
         messageType: 'text', body: 'Hola'}]}),
       options: {}
     }

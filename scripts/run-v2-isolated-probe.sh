@@ -10,7 +10,7 @@ credential_id="$2"
 recipient="${3:-}"
 case "$kind" in
   openai|calendar-onsite|calendar-home|synthetic-greeting) test -z "$recipient" ;;
-  whatsapp) test -n "$recipient" ;;
+  whatsapp|synthetic-live-greeting) test -n "$recipient" ;;
   *) printf 'unknown probe kind\n' >&2; exit 2 ;;
 esac
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -57,13 +57,13 @@ PY
 
 "${compose[@]}" stop n8n
 args=("$kind" "$credential_id")
-if [[ "$kind" == whatsapp ]]; then args+=("$recipient"); fi
+if [[ "$kind" == whatsapp || "$kind" == synthetic-live-greeting ]]; then args+=("$recipient"); fi
 "${compose[@]}" run --rm --no-deps --user 0 --entrypoint node \
   -v "$repo_dir/scripts/make-v2-connection-probe.mjs:/probe.mjs:ro" \
   -v "$repo_dir/.data:/probes" \
   n8n /probe.mjs "${args[@]}" "/probes/probe-$kind.json" "$probe_id"
 chown 1000:1000 "$probe_file"
-if [[ "$kind" == synthetic-greeting ]]; then
+if [[ "$kind" == synthetic-greeting || "$kind" == synthetic-live-greeting ]]; then
   orchestrator_id="$(python3 - "$backup_file" <<'PY'
 import json,re,sys
 flows=json.load(open(sys.argv[1],encoding='utf-8'))
