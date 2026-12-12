@@ -10,6 +10,13 @@ if [[ ! "$phone" =~ ^\+57311000000[12]$ ]]; then
   printf 'Only fictitious validation numbers may be dispatched\n' >&2
   exit 2
 fi
+event_kind="${2:-calendar.upsert}"
+if [[ "$event_kind" != calendar.upsert && "$event_kind" != calendar.delete ]]; then
+  printf 'Only calendar.upsert or calendar.delete may be dispatched\n' >&2
+  exit 2
+fi
+appointment_status=confirmed
+if [[ "$event_kind" == calendar.delete ]]; then appointment_status=cancelled; fi
 compose=(docker compose --env-file "$repo_dir/.env.v2-validation" \
   -f "$repo_dir/deploy/compose.v2-validation.yaml")
 query() { docker exec "$db" psql -U sainsa_validation -d sainsa_v2_validation \
@@ -25,7 +32,7 @@ target="$(query "SELECT count(*) FROM integration_outbox o
   WHERE o.consumer_version=2 AND o.attempts<5 AND o.available_at<=now()
     AND (o.status IN ('pending','failed') OR
     (o.status='processing' AND o.locked_until<now()))
-    AND o.kind='calendar.upsert' AND a.status='confirmed'
+    AND o.kind='$event_kind' AND a.status='$appointment_status'
     AND c.phone_e164='$phone';")"
 if [[ "$pending" != 1 || "$target" != 1 ]]; then
   printf 'Expected one claimable calendar event for the fictitious appointment; total=%s target=%s\n' \
@@ -111,6 +118,6 @@ docker exec "$db" psql -U sainsa_validation -d sainsa_v2_validation \
   FROM integration_outbox o JOIN appointments a
     ON a.id::text=o.payload->>'appointmentId'
   JOIN contacts c ON c.id=a.contact_id
-  WHERE o.consumer_version=2 AND o.kind='calendar.upsert'
+  WHERE o.consumer_version=2 AND o.kind='$event_kind'
     AND c.phone_e164='$phone'
   ORDER BY o.created_at DESC LIMIT 1;"
