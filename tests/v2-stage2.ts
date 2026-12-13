@@ -671,6 +671,14 @@ try {
   const active=await db.query<{count:number}>(`SELECT count(*)::int AS count FROM v2_knowledge_index
     WHERE document_id=$1 AND active=true`,[doc]);
   assert.equal(active.rows[0]!.count,material.chunks.length);
+  const longDoc=(await db.query<{id:string}>(`INSERT INTO knowledge_documents
+    (title,body,status,is_test) VALUES('Lista extensa',$1,'published',true) RETURNING id`,
+    ['A'.repeat(1099)+' '+'B'.repeat(1100)])).rows[0]!.id;
+  const longSource=(await get(`/knowledge/${longDoc}/index-source`)).json();
+  assert.ok(longSource.chunks.some((part:string)=>part.endsWith(' ')));
+  const longIndex=await post(`/knowledge/${longDoc}/index`,{...longSource,
+    embeddings:longSource.chunks.map(()=>embeddings[0])});
+  assert.equal(longIndex.statusCode,200,longIndex.body);
   const admin=(await db.query<{id:string}>(`INSERT INTO staff_users
     (email,display_name,role,password_hash) VALUES('admin@test.invalid','Administración ficticia',
       'administracion','unused') RETURNING id`)).rows[0]!.id;

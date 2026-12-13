@@ -56,7 +56,13 @@ export const v2KnowledgeRoutes:FastifyPluginAsync=async app=>{
     if(!Array.isArray(body.chunks)||!Array.isArray(body.embeddings)||
       !body.chunks.length||body.chunks.length>100||body.chunks.length!==body.embeddings.length)
       throw new ApiError(400,'Fragmentos y embeddings no coinciden');
-    const parts=body.chunks.map(item=>text(item,1200));
+    // Chunk boundaries can end on whitespace. Preserve the exact source bytes
+    // for hash/version comparison instead of passing them through text(), which trims.
+    const parts=body.chunks.map(item=>{
+      if(typeof item!=='string'||item.length>1200||!item.trim())
+        throw new ApiError(400,'Fragmento inválido');
+      return item;
+    });
     const embeddings=body.embeddings.map(item=>vector(item));
     const client=await db.connect();
     try {
