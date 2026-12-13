@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import Fastify from 'fastify';
 
 if(!process.env.DATABASE_URL?.includes('sainsa_v2_test_'))
@@ -10,6 +11,7 @@ const {v2Routes}=await import('../apps/api/src/routes/v2.js');
 const {v2OrchestratorRoutes}=await import('../apps/api/src/routes/v2-orchestrator.js');
 const {v2BookingRoutes}=await import('../apps/api/src/routes/v2-bookings.js');
 const {v2KnowledgeRoutes}=await import('../apps/api/src/routes/v2-knowledge.js');
+const {v2CommercialRoutes}=await import('../apps/api/src/routes/v2-commercial.js');
 const {v2ReminderRoutes,APPOINTMENT_REMINDER_TEXT}=await import('../apps/api/src/routes/v2-reminders.js');
 const {v2ResultRoutes}=await import('../apps/api/src/routes/v2-results.js');
 const {v2CalendarRoutes}=await import('../apps/api/src/routes/v2-calendar.js');
@@ -19,7 +21,8 @@ const app=Fastify();
 app.setErrorHandler((error,_request,reply)=>reply.code((error as {statusCode?:number}).statusCode??500)
   .send({error:error.message}));
 for(const route of [v2Routes,v2OrchestratorRoutes,v2BookingRoutes,v2KnowledgeRoutes,
-  v2ReminderRoutes,v2ResultRoutes,v2CalendarRoutes,v2OperationsRoutes,contentRoutes]) await app.register(route,{prefix:'/api'});
+  v2CommercialRoutes,v2ReminderRoutes,v2ResultRoutes,v2CalendarRoutes,v2OperationsRoutes,
+  contentRoutes]) await app.register(route,{prefix:'/api'});
 const headers={'x-workflow-secret':process.env.WORKFLOW_SECRET!};
 const post=(path:string,payload:unknown)=>app.inject({method:'POST',url:`/api/integration/v2${path}`,
   headers,payload});
@@ -101,6 +104,27 @@ try {
   assert.equal(handoffReply.rows[0]!.payload.handoff,true);
   const location=(await db.query<{id:string}>(`INSERT INTO locations(name,address,is_test)
     VALUES('Sede ficticia','Calle 1',true) RETURNING id`)).rows[0]!.id;
+  const locationReply=await processForPhone('+57317'+String(Math.floor(Math.random()*1e8)).padStart(8,'0'),
+    '¿Dónde queda la sede?',{},'faq');
+  assert.match(locationReply.response,/Sede ficticia: Calle 1/);
+  const listedLocations=await get('/catalog/locations');
+  assert.equal(listedLocations.statusCode,200);
+  assert.equal(listedLocations.json().items[0].id,location);
+  const referenceDoc=(await db.query<{id:string}>(`INSERT INTO knowledge_documents
+    (title,body,status,category) VALUES('Catálogo de exámenes',
+      '## Anexo A. Catálogo de exámenes publicado\n\n1. ÁCIDO FÓLICO\n2. HEMOGRAMA TIPO IV',
+      'published','general') RETURNING id`)).rows[0]!.id;
+  const referenced=await get('/catalog/search?q=%C3%A1cido%20f%C3%B3lico');
+  assert.equal(referenced.statusCode,200,referenced.body);
+  assert.equal(referenced.json().items[0].name,'ÁCIDO FÓLICO');
+  assert.equal(referenced.json().items[0].priceCents,null);
+  const referenceReply=await processForPhone('+57318'+String(Math.floor(Math.random()*1e8)).padStart(8,'0'),
+    '¿Cuánto cuesta el ácido fólico?',{catalogNotFound:false});
+  assert.match(referenceReply.response,/ÁCIDO FÓLICO.*tarifa individual está pendiente/i);
+  await db.query(`UPDATE knowledge_documents SET body='## Anexo A. Catálogo de exámenes publicado\n\n1. HEMOGRAMA TIPO IV',
+    version=version+1 WHERE id=$1`,[referenceDoc]);
+  const afterEdit=await get('/catalog/search?q=%C3%A1cido%20f%C3%B3lico');
+  assert.equal(afterEdit.json().items.length,0);
   const oldRule=(await db.query<{id:string}>(`INSERT INTO availability_rules
     (kind,service_id,location_id,weekday,start_time,end_time,slot_minutes,capacity)
     VALUES('sede',$1,$2,$3,'09:00','10:00',30,1) RETURNING id`,
@@ -177,6 +201,18 @@ try {
     (name,category,price_cop,is_test) VALUES('Paquete básico','clinico',30000,false)
     RETURNING id`)).rows[0]!.id;
   await db.query('INSERT INTO v2_packages(service_id) VALUES($1)',[packageId]);
+  const legacyPackage=(await db.query<{id:string}>(`INSERT INTO services
+    (name,category,price_cop,is_test) VALUES('SALUD RENAL','clinico',50000,true)
+    RETURNING id`)).rows[0]!.id;
+  const seed=await readFile(new URL('../db/009_v2_legacy_catalog.sql',import.meta.url),'utf8');
+  await db.query(seed);
+  await db.query(seed);
+  const legacyMapped=await db.query<{count:number}>(`SELECT count(*)::int AS count FROM v2_packages
+    WHERE service_id=$1`,[legacyPackage]);
+  assert.equal(legacyMapped.rows[0]!.count,1);
+  const listedPackages=await get('/catalog/packages');
+  const renal=listedPackages.json().items.find((item:{id:string})=>item.id===legacyPackage);
+  assert.equal(renal.priceApproved,false);
   for(const id of [service,glucose,creatinine])
     await db.query(`INSERT INTO v2_package_components(package_id,exam_id) VALUES($1,$2)`,[packageId,id]);
   const hemogramFull=(await db.query<{id:string}>(`INSERT INTO services

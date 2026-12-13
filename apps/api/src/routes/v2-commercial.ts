@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { db } from '../db.js';
 import { ApiError, phone, requireStaff, requireWorkflow, text, uuid } from '../security.js';
+import {catalogReferences,searchCatalogReferences} from './v2-catalog-reference.js';
 
 const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
   .toLocaleLowerCase('es-CO').replace(/[^a-z0-9]+/g,' ').trim();
@@ -33,7 +34,8 @@ const cents=(value:unknown):number=>{
 };
 
 type Exam={id:string;name:string;code:string;price_cents:string;home_eligible:boolean;
-  delivery_hours:number|null;preparation:string;preparation_approved:boolean;synonyms:string[]};
+  delivery_hours:number|null;preparation:string;preparation_approved:boolean;synonyms:string[];
+  is_test:boolean};
 
 async function quoteSummary(id:string){
   const quote=await db.query<{id:string;modality:string;expires_at:Date;status:string;
@@ -95,8 +97,21 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
       LEFT JOIN services component ON component.id=c.exam_id
       WHERE s.active=true GROUP BY p.service_id,s.name,s.category,s.price_cop,s.is_test
       ORDER BY s.name`);
+    const descriptions=await db.query<{body:string}>(`SELECT body FROM knowledge_documents
+      WHERE status='published' AND (valid_until IS NULL OR valid_until>=current_date)
+        AND title='Paquetes de salud: componentes publicados'
+      ORDER BY updated_at DESC LIMIT 1`);
+    const lines=new Map((descriptions.rows[0]?.body??'').split('\n').filter(line=>line.includes(': '))
+      .map(line=>[line.slice(0,line.indexOf(': ')).trim(),line.slice(line.indexOf(': ')+2).trim()]));
     return {items:found.rows.map(row=>({...row,priceCents:Number(row.price_cents),
-      currency:'COP',priceApproved:row.is_test===false}))};
+      currency:'COP',priceApproved:row.is_test===false,
+      publishedComponents:lines.get(row.name)??null}))};
+  });
+  app.get('/integration/v2/catalog/locations',async request=>{
+    requireWorkflow(request);
+    const found=await db.query(`SELECT id,name,address,hours,is_test FROM locations
+      WHERE active=true ORDER BY name`);
+    return {items:found.rows};
   });
   app.get('/v2/content/catalog-metadata',async request=>{
     await requireStaff(request);
@@ -266,7 +281,7 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
     const q=text((request.query as {q?:unknown}).q,120);
     const exams=await db.query<Exam>(
       `SELECT s.id,s.name,e.code,(s.price_cop*100)::bigint::text AS price_cents,
-         e.home_eligible,e.delivery_hours,s.preparation,e.preparation_approved,
+         e.home_eligible,e.delivery_hours,s.preparation,e.preparation_approved,s.is_test,
          COALESCE(array_agg(y.synonym) FILTER(WHERE y.synonym IS NOT NULL),'{}') AS synonyms
        FROM v2_exams e JOIN services s ON s.id=e.service_id
        LEFT JOIN v2_exam_synonyms y ON y.exam_id=e.service_id
@@ -276,10 +291,16 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
       catalogScore(q,exam.name),catalogScore(q,exam.code),
       ...exam.synonyms.map(synonym=>catalogScore(q,synonym)))}))
       .filter(result=>result.score>=.55).sort((a,b)=>b.score-a.score).slice(0,10);
-    return {items:matches.map(({exam,score})=>({id:exam.id,name:exam.name,code:exam.code,
+    const priced=matches.map(({exam,score})=>({id:exam.id,name:exam.name,code:exam.code,
       priceCents:cents(exam.price_cents),currency:'COP',homeEligible:exam.home_eligible,
       deliveryHours:exam.delivery_hours,preparation:exam.preparation_approved?exam.preparation:null,
-      score})),ambiguous:matches.length>1&&matches[0]!.score-matches[1]!.score<.1};
+      priceApproved:!exam.is_test,source:'service',score}));
+    const references=searchCatalogReferences(q,await catalogReferences(db));
+    const informational=references.map(({reference,score})=>({id:null,name:reference.name,
+      code:null,priceCents:null,currency:'COP',homeEligible:false,deliveryHours:null,
+      preparation:null,priceApproved:false,source:'published_name',score}));
+    return {items:priced.length?priced:informational,
+      ambiguous:priced.length>1&&priced[0]!.score-priced[1]!.score<.1};
   });
 
   app.post('/integration/v2/quotes',async request=>{

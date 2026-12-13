@@ -1,0 +1,33 @@
+import type {PoolClient} from 'pg';
+
+export type CatalogReference={name:string;documentId:string};
+const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  .toLocaleLowerCase('es-CO').replace(/[^a-z0-9]+/g,' ').trim();
+const ignored=new Set(['de','del','la','el','los','las','un','una','para','por','en','cuanto',
+  'cuesta','vale','precio','costo','tarifa','examen','prueba','quiero','necesito','saber',
+  'me','puedes','decir','que','tienen','hay']);
+
+// Names are read from the published document on every request, so edits in Content
+// become visible immediately without creating a priced/bookable service.
+export async function catalogReferences(client:Pick<PoolClient,'query'>):Promise<CatalogReference[]> {
+  const found=await client.query<{id:string;body:string}>(`SELECT id,body FROM knowledge_documents
+    WHERE status='published' AND (valid_until IS NULL OR valid_until>=current_date)
+      AND body LIKE '%## Anexo A. Catálogo de exámenes publicado%'
+    ORDER BY updated_at DESC LIMIT 1`);
+  const source=found.rows[0];
+  if(!source) return [];
+  return [...source.body.matchAll(/^\d+\.\s+(.+)$/gm)]
+    .map(match=>({name:match[1]!.trim(),documentId:source.id}));
+}
+
+export function searchCatalogReferences(query:string,references:CatalogReference[],limit=10){
+  const words=normalize(query).split(' ').filter(word=>word.length>=3&&!ignored.has(word));
+  if(!words.length) return [];
+  return references.map(reference=>{
+    const name=normalize(reference.name);
+    const matched=words.filter(word=>name.split(' ').some(part=>part===word||
+      (word.length>=5&&part.startsWith(word))));
+    return {reference,score:matched.length/words.length};
+  }).filter(item=>item.score>=.6).sort((a,b)=>b.score-a.score||
+    a.reference.name.length-b.reference.name.length).slice(0,limit);
+}

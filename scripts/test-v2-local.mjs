@@ -10,7 +10,7 @@ const admin=new pg.Client({connectionString:adminUrl});
 await admin.connect();
 const migrations=['001_core.sql','003_v2_foundation.sql','004_v2_commercial.sql',
   '005_v2_knowledge.sql','006_v2_delivery.sql','007_v2_home_operations.sql',
-  '008_v2_appointment_reminders.sql'];
+  '008_v2_appointment_reminders.sql','009_v2_legacy_catalog.sql'];
 const cli=fileURLToPath(new URL('../node_modules/tsx/dist/cli.mjs',import.meta.url));
 try {
   for(const test of ['v2-foundation.ts','v2-stage2.ts']){

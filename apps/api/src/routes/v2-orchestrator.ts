@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto';
 import { db } from '../db.js';
 import { ApiError, requireWorkflow, uuid } from '../security.js';
 import { bookAppointment, findAvailability, rescheduleAppointment } from './appointments.js';
+import {catalogReferences,searchCatalogReferences} from './v2-catalog-reference.js';
 
 const greeting = 'Buen día, te saludamos de SAINSA IPS. ¿En qué podemos ayudarte el día de hoy?';
 const normalized = (value: string) => value.toLocaleLowerCase('es-CO').normalize('NFD')
@@ -170,6 +171,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       let pendingConfirmation=state.pending_confirmation;
       let quoteId=state.quote_id;
       let catalogCandidates:Array<{id:string;name:string}>=[];
+      let referenceMatches:ReturnType<typeof searchCatalogReferences>=[];
       if (/\bdomicilio|en mi casa|a mi casa\b/.test(input)) selectedModality='domicilio';
       else if (/\bsede|presencial\b/.test(input)) selectedModality='sede';
       if (intents.some(intent=>['exam_search','onsite_booking','home_booking'].includes(intent))) {
@@ -181,6 +183,8 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
              OR (s.id=$2 AND EXISTS(SELECT 1 FROM v2_exams e WHERE e.service_id=s.id)))
            ORDER BY s.name LIMIT 20`,[input,catalogServiceId]);
         catalogCandidates=matchedService.rows;
+        if(!matchedService.rowCount&&nextIntent==='exam_search')
+          referenceMatches=searchCatalogReferences(current.body,await catalogReferences(client),3);
         if(catalogAmbiguous&&catalogCandidates.length<2&&catalogCandidateIds.length>1){
           const alternatives=await client.query<{id:string;name:string}>(
             `SELECT id,name FROM services WHERE id=ANY($1::uuid[]) AND active=true
@@ -417,7 +421,14 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         }
       } else if (nextIntent==='exam_search') {
         requestedDate=dateFromMessage(current.body);
-        if(catalogAmbiguous&&!/\b(y|mas|tambien)\b|,|\+/.test(input)&&
+        if(referenceMatches.length&&!catalogCandidates.length){
+          const names=referenceMatches.map(item=>item.reference.name);
+          response=names.length>1
+            ? `Encontré estas referencias en el catálogo publicado: ${names.join('; ')}. ¿Cuál necesitas? La tarifa individual está pendiente de confirmación por Recepción.`
+            : `Encontré ${names[0]} en el catálogo publicado. Su tarifa individual está pendiente de confirmación por Recepción.`;
+          stage=names.length>1?'select_service':'idle';
+          selectedServices=[];
+        } else if(catalogAmbiguous&&!/\b(y|mas|tambien)\b|,|\+/.test(input)&&
           catalogCandidates.length>1){
           stage='select_service';
           response=`Encontré varias opciones: ${catalogCandidates.slice(0,3)
@@ -484,6 +495,17 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
           }
         }
       } else if (nextIntent==='faq') {
+        if (/\b(sede|ubicacion|direccion|horario)\b/.test(input)) {
+          const places=await client.query<{name:string;address:string;hours:Record<string,string>}>(
+            `SELECT name,address,hours FROM locations WHERE active=true ORDER BY name LIMIT 10`);
+          if (places.rows.length) {
+            response=places.rows.map(place=>{
+              const hours=Object.entries(place.hours??{}).map(([day,range])=>`${day}: ${range}`).join('; ');
+              return `${place.name}: ${place.address}${hours?`. Horario registrado: ${hours}`:''}`;
+            }).join('\n');
+          }
+        }
+        if (!response) {
         const knowledge=await client.query<{id:string;title:string;body:string;version:number;rank:number}>(
           `SELECT id,title,body,version,
             ts_rank(to_tsvector('spanish',title||' '||body),plainto_tsquery('spanish',$1)) AS rank
@@ -507,6 +529,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
             ON CONFLICT(dedupe_key) DO NOTHING`,[`v2-no-knowledge:${id}`,
             JSON.stringify({conversationId:current.conversation_id,reason:'no_information'})]);
           nextIntent='human_handoff';
+        }
         }
       } else {
         response='Con gusto te ayudamos. Cuéntame si necesitas información de exámenes, una cita o hablar con Recepción.';
