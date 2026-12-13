@@ -223,6 +223,7 @@ try {
   assert.equal(renal.priceApproved,false);
   const searchedPackage=await get('/catalog/search?q=salud%20renal');
   assert.equal(searchedPackage.json().items[0].id,legacyPackage);
+  assert.equal(searchedPackage.json().items.length,1);
   assert.equal(searchedPackage.json().items[0].source,'package');
   for(const id of [service,glucose,creatinine])
     await db.query(`INSERT INTO v2_package_components(package_id,exam_id) VALUES($1,$2)`,[packageId,id]);

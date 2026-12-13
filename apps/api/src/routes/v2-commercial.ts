@@ -300,7 +300,7 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
        FROM v2_packages p JOIN services s ON s.id=p.service_id
        WHERE s.active=true ORDER BY s.name LIMIT 500`);
     const packages=packageRows.rows.map(pkg=>({pkg,score:catalogScore(q,pkg.name)}))
-      .filter(item=>item.score>=.55).map(({pkg,score})=>({id:pkg.id,name:pkg.name,
+      .filter(item=>item.score>=.85).map(({pkg,score})=>({id:pkg.id,name:pkg.name,
         code:null,priceCents:cents(pkg.price_cents),currency:'COP',homeEligible:false,
         deliveryHours:null,preparation:null,priceApproved:!pkg.is_test,
         source:'package',score}));
