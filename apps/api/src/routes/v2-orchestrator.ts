@@ -479,7 +479,10 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         if(referenceMatches.length&&!catalogCandidates.length){
           const names=referenceMatches.map(item=>item.reference.name);
           response=names.length>1
-            ? `Encontré estas referencias en el catálogo publicado: ${names.join('; ')}. ¿Cuál necesitas? La tarifa y disponibilidad deben confirmarse con Recepción.`
+            ? /\b(hacen|ofrecen|realizan)\b/.test(input)&&
+                !/\b(precio|costo|tarifa|cuanto)\b/.test(input)
+              ? `Sí, el catálogo publicado incluye: ${names.join('; ')}. Recepción puede confirmar la disponibilidad actual de cada opción.`
+              : `Encontré estas referencias en el catálogo publicado: ${names.join('; ')}. ¿Cuál necesitas? La tarifa y disponibilidad deben confirmarse con Recepción.`
             : /\bdomicilio\b/.test(input)
               ? `${names[0]} figura en el catálogo publicado. Recepción debe confirmar si está disponible a domicilio.`
               : /\bpreparacion\b/.test(input)

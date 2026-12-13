@@ -6,8 +6,8 @@ const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/
 const ignored=new Set(['de','del','la','el','los','las','un','una','para','por','en','cuanto',
   'cuesta','vale','precio','costo','tarifa','examen','examenes','prueba','pruebas',
   'paquete','paquetes','quiero','necesito','saber',
-  'me','puedes','decir','que','tienen','hay','quisiera','si','uds','ustedes','hacen',
-  'hacer','realizan','realizar','ofrecen','ofrecer','se','lo','los','algun','alguno']);
+  'me','puedes','decir','que','tiene','tienen','hay','quisiera','si','uds','ustedes','hacen',
+  'hacer','hacerme','realizan','realizar','ofrecen','ofrecer','se','lo','los','algun','alguno']);
 const singular=(word:string)=>word.endsWith('es')&&word.length>6?word.slice(0,-2):
   word.endsWith('s')&&word.length>5?word.slice(0,-1):word;
 

@@ -125,7 +125,8 @@ try {
   const pluralRef=await processForPhone(pluralPhone,'¿Uds hacen ácidos fólicos?',{},null);
   assert.match(pluralRef.response,/ÁCIDO FÓLICO/i);
   const memoryPhone='+57320'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
-  const previous=await processForPhone(memoryPhone,'¿Qué precio tiene el hemograma?',{},null);
+  const previous=await processForPhone(memoryPhone,
+    'Quisiera hacerme un hemograma, qué precio tiene?',{},null);
   assert.match(previous.response,/Hemograma.*tarifa está pendiente/i);
   await db.query(`UPDATE conversation_state SET last_topic_updated_at=now()-interval '2 days'
     WHERE conversation_id=$1`,[previous.message.conversationId]);
