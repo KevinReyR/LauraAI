@@ -500,8 +500,11 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
             `SELECT name,address,hours FROM locations WHERE active=true ORDER BY name LIMIT 10`);
           if (places.rows.length) {
             response=places.rows.map(place=>{
-              const hours=Object.entries(place.hours??{}).map(([day,range])=>`${day}: ${range}`).join('; ');
-              return `${place.name}: ${place.address}${hours?`. Horario registrado: ${hours}`:''}`;
+              const days=['lunes','martes','miércoles','jueves','viernes','sábado','domingo'];
+              const hours=days.filter(day=>place.hours?.[day])
+                .map(day=>`${day}: ${place.hours[day]}`).join('; ');
+              return `${place.name}: ${place.address.trim().replace(/[. ]+$/,'')}`+
+                (hours?`. Horario registrado: ${hours}`:'');
             }).join('\n');
           }
         }

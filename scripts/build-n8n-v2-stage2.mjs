@@ -386,12 +386,17 @@ await save('wf-13-knowledge-indexer.json','Knowledge RAG Indexer',[
   api('Index Source','GET',"'knowledge/' + $json.payload.documentId + '/index-source'",-560,0),
   openai('Embed Approved Chunks','embeddings',
     `({model:'text-embedding-3-small',input:$json.chunks})`,-320,0),
-  code('Validate Embeddings',-80,0,`const source=$('Index Source').first().json;
-const vectors=$input.first().json.data||[];
-if(vectors.length!==source.chunks.length||vectors.some(v=>!Array.isArray(v.embedding)||v.embedding.length!==1536))
-  throw Error('EMBEDDING_COUNT_INVALID');
-return [{json:{documentId:source.documentId,version:source.version,contentHash:source.contentHash,
-  chunks:source.chunks,embeddings:vectors.map(v=>v.embedding)}}];`),
+  code('Validate Embeddings',-80,0,`const sources=$('Index Source').all();
+return $input.all().map((item,index)=>{
+  const source=sources[index]?.json;
+  const vectors=item.json.data||[];
+  if(!source||vectors.length!==source.chunks.length||
+      vectors.some(v=>!Array.isArray(v.embedding)||v.embedding.length!==1536))
+    throw Error('EMBEDDING_COUNT_INVALID');
+  return {json:{documentId:source.documentId,version:source.version,
+    contentHash:source.contentHash,chunks:source.chunks,
+    embeddings:vectors.map(v=>v.embedding)},pairedItem:{item:index}};
+});`),
   api('Activate Validated Index','POST',"'knowledge/' + $json.documentId + '/index'",160,0,
     '({version:$json.version,contentHash:$json.contentHash,chunks:$json.chunks,embeddings:$json.embeddings})')
 ],connections('Indexer Input','Index Source','Embed Approved Chunks','Validate Embeddings','Activate Validated Index'));

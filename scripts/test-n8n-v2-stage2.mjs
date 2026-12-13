@@ -39,6 +39,16 @@ for(const [file,route] of [['wf-05-sede-appointments.json','Run On-site Booking'
   assert.equal((await run(child,action,[{json:{action:'offer'}}])).length,0);
 }
 const dispatcher=await flow('wf-11-outbox-dispatcher.json');
+const indexer=await flow('wf-13-knowledge-indexer.json');
+const embedding=Array(1536).fill(0.01);
+const indexed=await run(indexer,'Validate Embeddings',[
+  {json:{data:[{embedding}]}},{json:{data:[{embedding}]}}
+],()=>({all:()=>[
+  {json:{documentId:'first',version:1,contentHash:'a',chunks:['first body']}},
+  {json:{documentId:'second',version:2,contentHash:'b',chunks:['second body']}}
+]}));
+assert.deepEqual(indexed.map(item=>item.json.documentId),['first','second']);
+assert.deepEqual(indexed.map(item=>item.pairedItem.item),[0,1]);
 const authorizationInputs=[{json:{authorized:true}},{json:{authorized:false}}];
 const claimedEvents=[{json:{id:'staff'}},{json:{id:'reply'}}];
 const eventRefs=()=>({all:()=>claimedEvents});

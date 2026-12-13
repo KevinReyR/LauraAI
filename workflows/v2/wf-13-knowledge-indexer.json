@@ -73,7 +73,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "const source=$('Index Source').first().json;\nconst vectors=$input.first().json.data||[];\nif(vectors.length!==source.chunks.length||vectors.some(v=>!Array.isArray(v.embedding)||v.embedding.length!==1536))\n  throw Error('EMBEDDING_COUNT_INVALID');\nreturn [{json:{documentId:source.documentId,version:source.version,contentHash:source.contentHash,\n  chunks:source.chunks,embeddings:vectors.map(v=>v.embedding)}}];"
+        "jsCode": "const sources=$('Index Source').all();\nreturn $input.all().map((item,index)=>{\n  const source=sources[index]?.json;\n  const vectors=item.json.data||[];\n  if(!source||vectors.length!==source.chunks.length||\n      vectors.some(v=>!Array.isArray(v.embedding)||v.embedding.length!==1536))\n    throw Error('EMBEDDING_COUNT_INVALID');\n  return {json:{documentId:source.documentId,version:source.version,\n    contentHash:source.contentHash,chunks:source.chunks,\n    embeddings:vectors.map(v=>v.embedding)},pairedItem:{item:index}};\n});"
       }
     },
     {
