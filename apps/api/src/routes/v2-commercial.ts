@@ -291,16 +291,27 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
       catalogScore(q,exam.name),catalogScore(q,exam.code),
       ...exam.synonyms.map(synonym=>catalogScore(q,synonym)))}))
       .filter(result=>result.score>=.55).sort((a,b)=>b.score-a.score).slice(0,10);
-    const priced=matches.map(({exam,score})=>({id:exam.id,name:exam.name,code:exam.code,
+    const priced=matches.map(({exam,score})=>({id:exam.id,name:exam.name,code:exam.code as string|null,
       priceCents:cents(exam.price_cents),currency:'COP',homeEligible:exam.home_eligible,
       deliveryHours:exam.delivery_hours,preparation:exam.preparation_approved?exam.preparation:null,
       priceApproved:!exam.is_test,source:'service',score}));
+    const packageRows=await db.query<{id:string;name:string;price_cents:string;is_test:boolean}>(
+      `SELECT s.id,s.name,(s.price_cop*100)::bigint::text AS price_cents,s.is_test
+       FROM v2_packages p JOIN services s ON s.id=p.service_id
+       WHERE s.active=true ORDER BY s.name LIMIT 500`);
+    const packages=packageRows.rows.map(pkg=>({pkg,score:catalogScore(q,pkg.name)}))
+      .filter(item=>item.score>=.55).map(({pkg,score})=>({id:pkg.id,name:pkg.name,
+        code:null,priceCents:cents(pkg.price_cents),currency:'COP',homeEligible:false,
+        deliveryHours:null,preparation:null,priceApproved:!pkg.is_test,
+        source:'package',score}));
+    const catalogItems=[...priced,...packages].sort((a,b)=>b.score-a.score).slice(0,10);
     const references=searchCatalogReferences(q,await catalogReferences(db));
     const informational=references.map(({reference,score})=>({id:null,name:reference.name,
       code:null,priceCents:null,currency:'COP',homeEligible:false,deliveryHours:null,
-      preparation:null,priceApproved:false,source:'published_name',score}));
-    return {items:priced.length?priced:informational,
-      ambiguous:priced.length>1&&priced[0]!.score-priced[1]!.score<.1};
+      preparation:null,priceApproved:false,
+      source:reference.kind==='service'?'published_service':'published_name',score}));
+    return {items:catalogItems.length?catalogItems:informational,
+      ambiguous:catalogItems.length>1&&catalogItems[0]!.score-catalogItems[1]!.score<.1};
   });
 
   app.post('/integration/v2/quotes',async request=>{

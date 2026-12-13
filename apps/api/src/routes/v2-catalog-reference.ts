@@ -1,6 +1,6 @@
 import type {PoolClient} from 'pg';
 
-export type CatalogReference={name:string;documentId:string};
+export type CatalogReference={name:string;documentId:string;kind:'exam'|'service'};
 const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
   .toLocaleLowerCase('es-CO').replace(/[^a-z0-9]+/g,' ').trim();
 const ignored=new Set(['de','del','la','el','los','las','un','una','para','por','en','cuanto',
@@ -15,9 +15,19 @@ export async function catalogReferences(client:Pick<PoolClient,'query'>):Promise
       AND body LIKE '%## Anexo A. Catálogo de exámenes publicado%'
     ORDER BY updated_at DESC LIMIT 1`);
   const source=found.rows[0];
-  if(!source) return [];
-  return [...source.body.matchAll(/^\d+\.\s+(.+)$/gm)]
-    .map(match=>({name:match[1]!.trim(),documentId:source.id}));
+  const exams=source?[...source.body.matchAll(/^\d+\.\s+(.+)$/gm)]
+    .map(match=>({name:match[1]!.trim(),documentId:source.id,kind:'exam' as const})):[];
+  const services=await client.query<{id:string;body:string}>(`SELECT id,body
+    FROM knowledge_documents WHERE status='published'
+      AND (valid_until IS NULL OR valid_until>=current_date)
+      AND title='Servicios: alcance y límites del catálogo web'
+    ORDER BY updated_at DESC LIMIT 1`);
+  const serviceDoc=services.rows[0];
+  const offerings=['Laboratorio clínico de rutina','Laboratorio clínico especializado',
+    'Electrocardiograma'].filter(name=>serviceDoc?.body
+      .toLocaleLowerCase('es-CO').includes(name.toLocaleLowerCase('es-CO')))
+    .map(name=>({name,documentId:serviceDoc!.id,kind:'service' as const}));
+  return [...exams,...offerings];
 }
 
 export function searchCatalogReferences(query:string,references:CatalogReference[],limit=10){

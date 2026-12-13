@@ -32,7 +32,7 @@ export function classifyV2(value: string): Intent[] {
   else if (has(input,/\b(agendar|reservar|quiero una cita|necesito una cita|cita para)\b/))
     intents.push(has(input,/\b(domicilio|casa)\b/)?'home_booking':'onsite_booking');
   if (has(input,/\b(resultado|pdf|informe)\b/)) intents.push('results_query');
-  if (has(input,/\b(precio|costo|tarifa|cuanto cuesta|cuanto vale|cotiz\w*|examen|hemograma|glucosa|creatinina|paquete)\b/)) intents.push('exam_search');
+  if (has(input,/\b(precio|costo|tarifa|cuanto cuesta|cuanto vale|cotiz\w*|examen|hemograma|glucosa|creatinina|paquete|electrocardiograma|laboratorio clinico)\b/)) intents.push('exam_search');
   if (has(input,/\b(horario|sede|ubicacion|direccion|medio de pago|convenio|preparacion)\b/)) intents.push('faq');
   if (!intents.length && has(input,/^(hola|buenos dias|buen dia|buenas|buenas tardes|saludos)[!., ]*$/)) intents.push('greeting');
   return intents.length ? intents : ['unknown'];
@@ -424,8 +424,8 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         if(referenceMatches.length&&!catalogCandidates.length){
           const names=referenceMatches.map(item=>item.reference.name);
           response=names.length>1
-            ? `Encontré estas referencias en el catálogo publicado: ${names.join('; ')}. ¿Cuál necesitas? La tarifa individual está pendiente de confirmación por Recepción.`
-            : `Encontré ${names[0]} en el catálogo publicado. Su tarifa individual está pendiente de confirmación por Recepción.`;
+            ? `Encontré estas referencias en el catálogo publicado: ${names.join('; ')}. ¿Cuál necesitas? La tarifa está pendiente de confirmación por Recepción.`
+            : `Encontré ${names[0]} en el catálogo publicado. Su tarifa está pendiente de confirmación por Recepción.`;
           stage=names.length>1?'select_service':'idle';
           selectedServices=[];
         } else if(catalogAmbiguous&&!/\b(y|mas|tambien)\b|,|\+/.test(input)&&

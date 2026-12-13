@@ -120,7 +120,15 @@ try {
   assert.equal(referenced.json().items[0].priceCents,null);
   const referenceReply=await processForPhone('+57318'+String(Math.floor(Math.random()*1e8)).padStart(8,'0'),
     '¿Cuánto cuesta el ácido fólico?',{catalogNotFound:false});
-  assert.match(referenceReply.response,/ÁCIDO FÓLICO.*tarifa individual está pendiente/i);
+  assert.match(referenceReply.response,/ÁCIDO FÓLICO.*tarifa está pendiente/i);
+  await db.query(`INSERT INTO knowledge_documents(title,body,status,category)
+    VALUES('Servicios: alcance y límites del catálogo web',
+      'Categorías publicadas: laboratorio clínico de rutina, laboratorio clínico especializado y electrocardiograma.',
+      'published','general')`);
+  const ecg=await get('/catalog/search?q=electrocardiograma');
+  assert.equal(ecg.json().items[0].name,'Electrocardiograma');
+  assert.equal(ecg.json().items[0].source,'published_service');
+  assert.equal(ecg.json().items[0].priceCents,null);
   await db.query(`UPDATE knowledge_documents SET body='## Anexo A. Catálogo de exámenes publicado\n\n1. HEMOGRAMA TIPO IV',
     version=version+1 WHERE id=$1`,[referenceDoc]);
   const afterEdit=await get('/catalog/search?q=%C3%A1cido%20f%C3%B3lico');
@@ -213,6 +221,9 @@ try {
   const listedPackages=await get('/catalog/packages');
   const renal=listedPackages.json().items.find((item:{id:string})=>item.id===legacyPackage);
   assert.equal(renal.priceApproved,false);
+  const searchedPackage=await get('/catalog/search?q=salud%20renal');
+  assert.equal(searchedPackage.json().items[0].id,legacyPackage);
+  assert.equal(searchedPackage.json().items[0].source,'package');
   for(const id of [service,glucose,creatinine])
     await db.query(`INSERT INTO v2_package_components(package_id,exam_id) VALUES($1,$2)`,[packageId,id]);
   const hemogramFull=(await db.query<{id:string}>(`INSERT INTO services
