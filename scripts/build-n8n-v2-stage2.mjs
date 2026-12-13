@@ -77,12 +77,21 @@ await save('wf-02-ai-orchestrator.json','AI Orchestrator & Conversation State',[
         .replace(/[0-9]{7,}/g,'[número]').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}/g,'[correo]')},pairedItem:{item:index}}]
       :[];
   });`),
+  {...api('Load Conversation Topic','GET',"'conversations/' + $json.conversation_id + '/state'",80,160),
+    onError:'continueRegularOutput'},
+  code('Add Safe Topic to Model Input',120,160,`return $input.all().map((item,index)=>{
+    const source=$('Needs Intent Model').all()[index].json;
+    const saved=item.json.state?.last_topic;
+    const topic=saved&&['catalog','appointment','location','results','faq'].includes(saved.kind)
+      ?{kind:saved.kind,label:String(saved.label||'').slice(0,100)}:null;
+    return {json:{...source,topic},pairedItem:{item:index}};
+  });`),
   api('Quick Reply Transaction','POST',`'messages/' + $json.id + '/respond'`,160,-160,
     '({claimToken:$json.processing_token})'),
   {...openai('Classify V2 Intent','chat/completions',`({model:$env.SAINSA_OPENAI_MODEL||'gpt-4o-mini',temperature:0,
     response_format:{type:'json_object'},messages:[
-      {role:'system',content:'Clasifica solicitudes administrativas de SAINSA IPS. Responde SOLO JSON con intents, una lista de 1 a 4 valores de: greeting,faq,exam_search,onsite_booking,home_booking,appointment_query,appointment_reschedule,appointment_cancel,results_query,human_handoff,emergency,unknown. No des consejo médico.'},
-      {role:'user',content:$json.safeBody}]})`,160,160),onError:'continueRegularOutput'},
+      {role:'system',content:'Clasifica solicitudes administrativas de SAINSA IPS. El tema anterior solo ayuda a entender referencias breves; una solicitud nueva explícita tiene prioridad. Responde SOLO JSON con intents, una lista de 1 a 4 valores de: greeting,faq,exam_search,onsite_booking,home_booking,appointment_query,appointment_reschedule,appointment_cancel,results_query,human_handoff,emergency,unknown. No des consejo médico.'},
+      {role:'user',content:JSON.stringify({message:$json.safeBody,previousTopic:$json.topic})}]})`,160,160),onError:'continueRegularOutput'},
   code('Validated Intent Hint',400,160,`return $input.all().map((item,index)=>{
     let ai=null;
     try {const parsed=JSON.parse(item.json.choices?.[0]?.message?.content||'');
@@ -92,7 +101,7 @@ await save('wf-02-ai-orchestrator.json','AI Orchestrator & Conversation State',[
       if(Array.isArray(parsed.intents)&&parsed.intents.length>=1&&parsed.intents.length<=4&&
         parsed.intents.every(v=>allowed.has(v))) ai={intents:parsed.intents};
     } catch {}
-    const source=$('Needs Intent Model').item.json;
+    const source=$('Add Safe Topic to Model Input').all()[index].json;
     return {json:{id:source.id,processing_token:source.processing_token,
       safeBody:source.safeBody,ai},pairedItem:{item:index}};
   });`),
@@ -150,7 +159,8 @@ await save('wf-02-ai-orchestrator.json','AI Orchestrator & Conversation State',[
     '({claimToken:$json.processing_token,ai:$json.ai,context:$json.context||null})')
 ],{...connections('Orchestrator Input','Claim Incoming Messages','Each Incoming Message'),
   ...connections('Quick Response Only','Quick Reply Transaction'),
-  ...connections('Needs Intent Model','Classify V2 Intent','Validated Intent Hint'),
+  ...connections('Needs Intent Model','Load Conversation Topic','Add Safe Topic to Model Input',
+    'Classify V2 Intent','Validated Intent Hint'),
   ...connections('Knowledge Intent Only','Knowledge Workflow Input','Run Approved Knowledge','Knowledge Decision','Ready for Reply','AI Guided Reply Transaction'),
   ...connections('Commercial Intent Only','Commercial Workflow Input','Run Official Catalog','Catalog Decision'),
   'Validated Intent Hint':{main:[[{node:'Knowledge Intent Only',type:'main',index:0},

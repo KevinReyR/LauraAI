@@ -100,6 +100,44 @@
       }
     },
     {
+      "id": "992a3833-693d-41fb-a722-a5aadcaf988e",
+      "name": "Load Conversation Topic",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        80,
+        160
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + ('conversations/' + $json.conversation_id + '/state') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4066cff9-d7fa-4532-a57d-dc9fcf8e31ff",
+      "name": "Add Safe Topic to Model Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        120,
+        160
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((item,index)=>{\n    const source=$('Needs Intent Model').all()[index].json;\n    const saved=item.json.state?.last_topic;\n    const topic=saved&&['catalog','appointment','location','results','faq'].includes(saved.kind)\n      ?{kind:saved.kind,label:String(saved.label||'').slice(0,100)}:null;\n    return {json:{...source,topic},pairedItem:{item:index}};\n  });"
+      }
+    },
+    {
       "id": "a50e5d7a-db3c-4a4a-a4a7-14bb5ac95268",
       "name": "Quick Reply Transaction",
       "type": "n8n-nodes-base.httpRequest",
@@ -142,7 +180,7 @@
         "nodeCredentialType": "openAiApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({model:$env.SAINSA_OPENAI_MODEL||'gpt-4o-mini',temperature:0,\n    response_format:{type:'json_object'},messages:[\n      {role:'system',content:'Clasifica solicitudes administrativas de SAINSA IPS. Responde SOLO JSON con intents, una lista de 1 a 4 valores de: greeting,faq,exam_search,onsite_booking,home_booking,appointment_query,appointment_reschedule,appointment_cancel,results_query,human_handoff,emergency,unknown. No des consejo médico.'},\n      {role:'user',content:$json.safeBody}]})) }}",
+        "jsonBody": "={{ JSON.stringify(({model:$env.SAINSA_OPENAI_MODEL||'gpt-4o-mini',temperature:0,\n    response_format:{type:'json_object'},messages:[\n      {role:'system',content:'Clasifica solicitudes administrativas de SAINSA IPS. El tema anterior solo ayuda a entender referencias breves; una solicitud nueva explícita tiene prioridad. Responde SOLO JSON con intents, una lista de 1 a 4 valores de: greeting,faq,exam_search,onsite_booking,home_booking,appointment_query,appointment_reschedule,appointment_cancel,results_query,human_handoff,emergency,unknown. No des consejo médico.'},\n      {role:'user',content:JSON.stringify({message:$json.safeBody,previousTopic:$json.topic})}]})) }}",
         "options": {}
       },
       "credentials": {
@@ -163,7 +201,7 @@
         160
       ],
       "parameters": {
-        "jsCode": "return $input.all().map((item,index)=>{\n    let ai=null;\n    try {const parsed=JSON.parse(item.json.choices?.[0]?.message?.content||'');\n      const allowed=new Set(['greeting','faq','exam_search','onsite_booking','home_booking',\n        'appointment_query','appointment_reschedule','appointment_cancel','results_query',\n        'human_handoff','emergency','unknown']);\n      if(Array.isArray(parsed.intents)&&parsed.intents.length>=1&&parsed.intents.length<=4&&\n        parsed.intents.every(v=>allowed.has(v))) ai={intents:parsed.intents};\n    } catch {}\n    const source=$('Needs Intent Model').item.json;\n    return {json:{id:source.id,processing_token:source.processing_token,\n      safeBody:source.safeBody,ai},pairedItem:{item:index}};\n  });"
+        "jsCode": "return $input.all().map((item,index)=>{\n    let ai=null;\n    try {const parsed=JSON.parse(item.json.choices?.[0]?.message?.content||'');\n      const allowed=new Set(['greeting','faq','exam_search','onsite_booking','home_booking',\n        'appointment_query','appointment_reschedule','appointment_cancel','results_query',\n        'human_handoff','emergency','unknown']);\n      if(Array.isArray(parsed.intents)&&parsed.intents.length>=1&&parsed.intents.length<=4&&\n        parsed.intents.every(v=>allowed.has(v))) ai={intents:parsed.intents};\n    } catch {}\n    const source=$('Add Safe Topic to Model Input').all()[index].json;\n    return {json:{id:source.id,processing_token:source.processing_token,\n      safeBody:source.safeBody,ai},pairedItem:{item:index}};\n  });"
       }
     },
     {
@@ -518,6 +556,28 @@
       ]
     },
     "Needs Intent Model": {
+      "main": [
+        [
+          {
+            "node": "Load Conversation Topic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Conversation Topic": {
+      "main": [
+        [
+          {
+            "node": "Add Safe Topic to Model Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Safe Topic to Model Input": {
       "main": [
         [
           {

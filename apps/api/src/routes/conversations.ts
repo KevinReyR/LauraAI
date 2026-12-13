@@ -55,6 +55,11 @@ export const conversationRoutes: FastifyPluginAsync = async (app) => {
       [id]
     );
     if (!result.rowCount) throw new ApiError(404, 'Conversación humana no encontrada');
+    await db.query(`UPDATE conversation_state SET current_intent=NULL,pending_intents='{}',
+      conversation_stage='idle',selected_services='{}',selected_packages='{}',
+      selected_modality=NULL,selected_location=NULL,requested_date=NULL,requested_time=NULL,
+      pending_confirmation=NULL,quote_id=NULL,appointment_id=NULL,conversation_mode='bot',
+      state_version=state_version+1,updated_at=now() WHERE conversation_id=$1`,[id]);
     await audit(actor.id, 'conversation.return', 'conversation', id);
     return { ok: true };
   });
@@ -67,6 +72,11 @@ export const conversationRoutes: FastifyPluginAsync = async (app) => {
       [id]
     );
     if (!result.rowCount) throw new ApiError(404, 'Conversación no encontrada');
+    await db.query(`UPDATE conversation_state SET current_intent=NULL,pending_intents='{}',
+      conversation_stage='idle',selected_services='{}',selected_packages='{}',
+      selected_modality=NULL,selected_location=NULL,requested_date=NULL,requested_time=NULL,
+      pending_confirmation=NULL,quote_id=NULL,appointment_id=NULL,conversation_mode='bot',
+      state_version=state_version+1,updated_at=now() WHERE conversation_id=$1`,[id]);
     await audit(actor.id, 'conversation.close', 'conversation', id);
     return { ok: true };
   });

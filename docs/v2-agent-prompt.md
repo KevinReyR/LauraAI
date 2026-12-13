@@ -1,6 +1,6 @@
 # Prompt del clasificador conversacional V2
 
-WF-02 utiliza `OpenAi account` solo para clasificar mensajes administrativos que no coinciden con respuestas rápidas. El backend verifica de nuevo el esquema, prioriza emergencias, traslado humano, cancelaciones y reprogramaciones explícitas, y ejecuta las operaciones oficiales. El modelo no recibe PDF ni resultados clínicos ni puede escribir en PostgreSQL.
+WF-02 utiliza `OpenAi account` solo para clasificar mensajes administrativos que no coinciden con respuestas rápidas. Para mensajes ambiguos recibe únicamente el tipo y la etiqueta breve del último tema administrativo. El backend verifica de nuevo el esquema, prioriza emergencias, traslado humano, cancelaciones y reprogramaciones explícitas, y ejecuta las operaciones oficiales. El modelo no recibe PDF ni resultados clínicos ni puede escribir en PostgreSQL.
 
 ## Instrucción del sistema
 

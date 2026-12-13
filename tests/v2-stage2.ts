@@ -121,6 +121,43 @@ try {
   const referenceReply=await processForPhone('+57318'+String(Math.floor(Math.random()*1e8)).padStart(8,'0'),
     '¿Cuánto cuesta el ácido fólico?',{catalogNotFound:false});
   assert.match(referenceReply.response,/ÁCIDO FÓLICO.*tarifa está pendiente/i);
+  const pluralPhone='+57319'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  const pluralRef=await processForPhone(pluralPhone,'¿Uds hacen ácidos fólicos?',{},null);
+  assert.match(pluralRef.response,/ÁCIDO FÓLICO/i);
+  const memoryPhone='+57320'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  const previous=await processForPhone(memoryPhone,'¿Qué precio tiene el hemograma?',{},null);
+  assert.match(previous.response,/Hemograma.*tarifa está pendiente/i);
+  await db.query(`UPDATE conversation_state SET last_topic_updated_at=now()-interval '2 days'
+    WHERE conversation_id=$1`,[previous.message.conversationId]);
+  const resumedGreeting=await processForPhone(memoryPhone,'Hola',{},null);
+  assert.match(resumedGreeting.response,/Seguimos con tu consulta sobre Hemograma/i);
+  const pluralQuestion=await processForPhone(memoryPhone,'Uds hacen hemogramas?',{},null);
+  assert.match(pluralQuestion.response,/Hemograma figura en el catálogo/i);
+  const repeatedQuestion=await processForPhone(memoryPhone,
+    'Quisiera saber si Uds hacen hemogramas?',{},null);
+  assert.match(repeatedQuestion.response,/Hemograma figura en el catálogo/i);
+  const shortFollowup=await processForPhone(memoryPhone,'¿Y cuánto cuesta?',{},null);
+  assert.match(shortFollowup.response,/Hemograma.*tarifa está pendiente/i);
+  const catalogHomeFollowup=await processForPhone(memoryPhone,'¿Lo hacen a domicilio?',{},null);
+  assert.match(catalogHomeFollowup.response,/Recepción debe confirmar si está disponible a domicilio/i);
+  const humanTakeover=await processForPhone(memoryPhone,'Quiero un asesor',{},null);
+  assert.match(humanTakeover.response,/Recepción/);
+  await db.query(`UPDATE conversations SET mode='bot' WHERE id=$1`,
+    [humanTakeover.message.conversationId]);
+  const returned=await processForPhone(memoryPhone,'Hola',{},null);
+  assert.match(returned.response,/Seguimos con tu consulta sobre Hemograma/i);
+  const switched=await processForPhone(memoryPhone,'¿Dónde queda la sede?',{},'faq');
+  assert.match(switched.response,/Sede ficticia: Calle 1/);
+  const newGreeting=await processForPhone(memoryPhone,'Hola',{},null);
+  assert.match(newGreeting.response,/Seguimos con la sede de SAINSA IPS/i);
+  assert.ok(!newGreeting.response.includes('hemograma'));
+  const noOldPrice=await processForPhone(memoryPhone,'¿Y cuánto cuesta?',{},null);
+  assert.match(noOldPrice.response,/Qué examen o paquete necesitas/i);
+  const reset=await processForPhone(memoryPhone,'Empecemos de nuevo',{},null);
+  assert.ok(!reset.response.includes('Seguimos con'));
+  const newContact=await processForPhone('+57321'+String(Math.floor(Math.random()*1e8)).padStart(8,'0'),
+    'Hola',{},null);
+  assert.ok(!newContact.response.includes('Seguimos con'));
   await db.query(`INSERT INTO knowledge_documents(title,body,status,category)
     VALUES('Servicios: alcance y límites del catálogo web',
       'Categorías publicadas: laboratorio clínico de rutina, laboratorio clínico especializado y electrocardiograma.',
@@ -133,6 +170,8 @@ try {
     version=version+1 WHERE id=$1`,[referenceDoc]);
   const afterEdit=await get('/catalog/search?q=%C3%A1cido%20f%C3%B3lico');
   assert.equal(afterEdit.json().items.length,0);
+  const retiredTopicGreeting=await processForPhone(pluralPhone,'Hola',{},null);
+  assert.ok(!retiredTopicGreeting.response.includes('ÁCIDO FÓLICO'));
   const oldRule=(await db.query<{id:string}>(`INSERT INTO availability_rules
     (kind,service_id,location_id,weekday,start_time,end_time,slot_minutes,capacity)
     VALUES('sede',$1,$2,$3,'09:00','10:00',30,1) RETURNING id`,

@@ -20,6 +20,8 @@ const remindersPath = fileURLToPath(new URL('../../../db/008_v2_appointment_remi
 await db.query(await readFile(remindersPath, 'utf8'));
 const legacyCatalogPath = fileURLToPath(new URL('../../../db/009_v2_legacy_catalog.sql', import.meta.url));
 await db.query(await readFile(legacyCatalogPath, 'utf8'));
+const memoryPath = fileURLToPath(new URL('../../../db/010_v2_conversation_memory.sql', import.meta.url));
+await db.query(await readFile(memoryPath, 'utf8'));
 
 const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
 const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;

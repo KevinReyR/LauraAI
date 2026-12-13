@@ -19,6 +19,13 @@ const model=await run(orchestrator,'Needs Intent Model',messages);
 assert.deepEqual(quick.map(item=>item.json.id),['a','c','d']);
 assert.deepEqual(model.map(item=>item.json.id),['b']);
 assert.ok(!model[0].json.safeBody.includes('patient@test.invalid'));
+const topicInput=await run(orchestrator,'Add Safe Topic to Model Input',[
+  {json:{state:{last_topic:{kind:'catalog',label:'tu consulta sobre Hemograma',
+    privateField:'never send'}}}}
+],()=>({all:()=>[{json:{id:'b',safeBody:'¿Lo hacen?'}}]}));
+assert.deepEqual(JSON.parse(JSON.stringify(topicInput[0].json.topic)),
+  {kind:'catalog',label:'tu consulta sobre Hemograma'});
+assert.ok(!JSON.stringify(topicInput[0].json).includes('never send'));
 const classified=[{json:{ai:{intents:['onsite_booking']}}},
   {json:{ai:{intents:['home_booking']}}},
   {json:{ai:{intents:['appointment_reschedule']}}},

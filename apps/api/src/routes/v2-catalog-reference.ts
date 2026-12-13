@@ -4,8 +4,12 @@ export type CatalogReference={name:string;documentId:string;kind:'exam'|'service
 const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
   .toLocaleLowerCase('es-CO').replace(/[^a-z0-9]+/g,' ').trim();
 const ignored=new Set(['de','del','la','el','los','las','un','una','para','por','en','cuanto',
-  'cuesta','vale','precio','costo','tarifa','examen','prueba','quiero','necesito','saber',
-  'me','puedes','decir','que','tienen','hay']);
+  'cuesta','vale','precio','costo','tarifa','examen','examenes','prueba','pruebas',
+  'paquete','paquetes','quiero','necesito','saber',
+  'me','puedes','decir','que','tienen','hay','quisiera','si','uds','ustedes','hacen',
+  'hacer','realizan','realizar','ofrecen','ofrecer','se','lo','los','algun','alguno']);
+const singular=(word:string)=>word.endsWith('es')&&word.length>6?word.slice(0,-2):
+  word.endsWith('s')&&word.length>5?word.slice(0,-1):word;
 
 // Names are read from the published document on every request, so edits in Content
 // become visible immediately without creating a priced/bookable service.
@@ -36,6 +40,7 @@ export function searchCatalogReferences(query:string,references:CatalogReference
   return references.map(reference=>{
     const name=normalize(reference.name);
     const matched=words.filter(word=>name.split(' ').some(part=>part===word||
+      singular(part)===singular(word)||
       (word.length>=5&&part.startsWith(word))));
     return {reference,score:matched.length/words.length};
   }).filter(item=>item.score>=.6).sort((a,b)=>b.score-a.score||
