@@ -549,7 +549,8 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
           const matching=zones.rows.filter(zone=>input.includes(normalized(zone.municipality))&&
             input.includes(normalized(zone.neighborhood).replace(/^(barrio|sector)\s+/,'')));
           if(matching.length===1){selectedCoverageZoneId=matching[0]!.id;
-              if(parts.length>=3) selectedAddress=parts.slice(2).join(', ');}
+              if(parts.length>=3&&parts.slice(2).join(', ').length>=8)
+                selectedAddress=parts.slice(2).join(', ');}
           else if(parts.length>=2) response='Gracias. No encuentro cobertura confirmada para ese sector. ¿Prefieres atención en sede o que te comunique con Recepción?';
           }
         if(!response&&state.conversation_stage==='collect_name'&&!selectedPatientName){

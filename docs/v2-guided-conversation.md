@@ -13,3 +13,5 @@ Las preguntas intermedias sobre precio, horario o entrega de resultados conserva
 ## Despliegue y pruebas
 
 Aplicar `db/012_v2_guided_booking.sql` antes de actualizar la API. Regenerar WF-02 con `npm run n8n:v2:build` y comparar el JSON con la versión publicada antes de importarlo. Validar primero en el n8n aislado y después en WhatsApp y ambos calendarios de prueba. Ejecutar `npm run typecheck`, `npm run build` y `npm run test:v2:local`. Las pruebas locales cubren cotización e invitación, interrupción, varios exámenes en una cita, duración y solapamiento, total domiciliario, confirmación explícita, precio cambiado y ausencia de duplicados.
+
+El 14 de diciembre de 2026 se aplicó la migración y se reconstruyó la API en el entorno aislado. WF-02 se importó conservando su ID y credenciales y permaneció inactivo. Una ejecución manual del flujo procesó una consulta sintética de SALUD RENAL y respondió con el precio publicado de $ 50.000; una segunda ejecución con «Sede» retomó la conversación y preguntó por la fecha. La instancia aislada de n8n volvió a iniciarse después de cada ejecución. No se envió ningún mensaje real por WhatsApp durante esta prueba.
