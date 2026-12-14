@@ -52,7 +52,7 @@ export const contentRoutes: FastifyPluginAsync = async (app) => {
     }
     const result = await db.query<{id:string}>(
       `INSERT INTO services (name,category,price_cop,duration_minutes,preparation,is_test)
-       VALUES ($1,$2,$3,$4,$5,true) RETURNING id`,
+       VALUES ($1,$2,$3,$4,$5,false) RETURNING id`,
       [text(body.name, 180), category, price, duration, optionalText(body.preparation, 5000)]
     );
     await audit(actor.id, 'service.create', 'service', result.rows[0]!.id);

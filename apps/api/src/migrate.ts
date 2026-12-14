@@ -22,6 +22,8 @@ const legacyCatalogPath = fileURLToPath(new URL('../../../db/009_v2_legacy_catal
 await db.query(await readFile(legacyCatalogPath, 'utf8'));
 const memoryPath = fileURLToPath(new URL('../../../db/010_v2_conversation_memory.sql', import.meta.url));
 await db.query(await readFile(memoryPath, 'utf8'));
+const initialCatalogPath = fileURLToPath(new URL('../../../db/011_v2_initial_catalog.sql', import.meta.url));
+await db.query(await readFile(initialCatalogPath, 'utf8'));
 
 const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
 const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;

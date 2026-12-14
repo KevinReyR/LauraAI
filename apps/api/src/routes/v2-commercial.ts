@@ -295,6 +295,18 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
       priceCents:cents(exam.price_cents),currency:'COP',homeEligible:exam.home_eligible,
       deliveryHours:exam.delivery_hours,preparation:exam.preparation_approved?exam.preparation:null,
       priceApproved:!exam.is_test,source:'service',score}));
+    const serviceRows=await db.query<{id:string;name:string;price_cents:string;is_test:boolean}>(
+      `SELECT s.id,s.name,(s.price_cop*100)::bigint::text AS price_cents,s.is_test
+       FROM services s WHERE s.active=true
+         AND NOT EXISTS(SELECT 1 FROM v2_exams e WHERE e.service_id=s.id)
+         AND NOT EXISTS(SELECT 1 FROM v2_packages p WHERE p.service_id=s.id)
+       ORDER BY s.name LIMIT 500`);
+    const basicServices=serviceRows.rows.map(service=>({service,
+      score:catalogScore(q,service.name)})).filter(item=>item.score>=.55)
+      .map(({service,score})=>({id:service.id,name:service.name,code:null,
+        priceCents:cents(service.price_cents),currency:'COP',homeEligible:false,
+        deliveryHours:null,preparation:null,priceApproved:!service.is_test,
+        source:'service',score}));
     const packageRows=await db.query<{id:string;name:string;price_cents:string;is_test:boolean}>(
       `SELECT s.id,s.name,(s.price_cop*100)::bigint::text AS price_cents,s.is_test
        FROM v2_packages p JOIN services s ON s.id=p.service_id
@@ -304,7 +316,8 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
         code:null,priceCents:cents(pkg.price_cents),currency:'COP',homeEligible:false,
         deliveryHours:null,preparation:null,priceApproved:!pkg.is_test,
         source:'package',score}));
-    const catalogItems=[...priced,...packages].sort((a,b)=>b.score-a.score).slice(0,10);
+    const catalogItems=[...priced,...basicServices,...packages]
+      .sort((a,b)=>b.score-a.score).slice(0,10);
     const references=searchCatalogReferences(q,await catalogReferences(db));
     const informational=references.map(({reference,score})=>({id:null,name:reference.name,
       code:null,priceCents:null,currency:'COP',homeEligible:false,deliveryHours:null,

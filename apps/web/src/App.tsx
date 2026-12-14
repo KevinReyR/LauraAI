@@ -65,7 +65,7 @@ function Login({ onLogin }: {onLogin:(token:string,user:Staff)=>void}) {
       <Brand />
       <div className="login-story-main"><span className="story-rule" /><h1>La atención, en buenas manos.</h1><p>Un espacio para acompañar cada conversación, organizar la agenda y entregar resultados con cuidado.</p></div>
       <div className="story-flow" aria-hidden="true"><div><span>01</span><ChatCircleDots size={21} /><strong>Conversaciones</strong></div><div><span>02</span><CalendarBlank size={21} /><strong>Agenda</strong></div><div><span>03</span><FilePdf size={21} /><strong>Resultados</strong></div></div>
-      <p className="story-foot">SAINSA · Entorno piloto</p>
+      <p className="story-foot">SAINSA IPS · Portal de gestión</p>
     </section>
     <section className="login-entry"><div className="login-mobile-brand"><Brand /></div>
     <div className="login-panel">
@@ -80,7 +80,7 @@ function Login({ onLogin }: {onLogin:(token:string,user:Staff)=>void}) {
       </form>
       <p className="login-support">¿Necesitas acceso? Contacta a la persona administradora de SAINSA.</p>
     </div>
-    <p className="login-note"><span className="live-dot" /> Piloto de pruebas · Usa únicamente datos ficticios</p></section>
+    <p className="login-note"><span className="live-dot" /> Atención organizada para el equipo de SAINSA IPS</p></section>
   </main>;
 }
 
@@ -105,7 +105,6 @@ export default function App() {
     <aside className={`sidebar ${menuOpen?'sidebar-open':''}`}>
       <div className="sidebar-top">
         <Brand />
-        <span className="pilot-tag"><span className="live-dot" /> PILOTO</span>
       </div>
       <nav aria-label="Secciones" className="sidebar-nav">
         {navigationGroups.map(group=>{
@@ -125,7 +124,6 @@ export default function App() {
       <header className="topbar">
         <button className="menu-button" aria-label={menuOpen?'Cerrar menú':'Abrir menú'} aria-expanded={menuOpen} onClick={()=>setMenuOpen(!menuOpen)}>{menuOpen?<X size={22}/>:<List size={22}/>}</button>
         <div className="topbar-title"><div className="breadcrumb">Portal de gestión <span>/</span> {labels[view]}</div><h1>{labels[view]}</h1><p>{descriptions[view]}</p></div>
-        <span className="environment-badge"><span className="live-dot" /> Datos de prueba</span>
       </header>
       <main className="workspace" id="main-content">
         {view==='conversaciones' && <Conversations api={api} role={user.role} />}
@@ -135,7 +133,7 @@ export default function App() {
         {view==='resultados' && <Results api={api} />}
         {view==='integraciones' && <Operations api={api} />}
         {(view==='usuarios' || view==='auditoria') && <Admin api={api} mode={view} />}
-        {view==='reportes' && <section className="empty-state report-placeholder"><ChartBar size={32} weight="duotone" /><h2>Reportes en la segunda etapa</h2><p>El piloto ya registra eventos operativos. El tablero y las exportaciones a Excel se incorporarán en la siguiente etapa.</p></section>}
+        {view==='reportes' && <section className="empty-state report-placeholder"><ChartBar size={32} weight="duotone" /><h2>Reportes en desarrollo</h2><p>El sistema registra eventos operativos. El tablero gerencial y las exportaciones a Excel estarán disponibles más adelante.</p></section>}
       </main>
     </div>
   </div>;

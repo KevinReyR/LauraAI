@@ -6,6 +6,7 @@ import Fastify from 'fastify';
 if(!process.env.DATABASE_URL?.includes('sainsa_v2_test_'))
   throw new Error('Use a disposable sainsa_v2_test_ database');
 const {db}=await import('../apps/api/src/db.js');
+const {createSession}=await import('../apps/api/src/security.js');
 const {findAvailability}=await import('../apps/api/src/routes/appointments.js');
 const {v2Routes}=await import('../apps/api/src/routes/v2.js');
 const {v2OrchestratorRoutes}=await import('../apps/api/src/routes/v2-orchestrator.js');
@@ -265,6 +266,32 @@ try {
   assert.equal(searchedPackage.json().items[0].id,legacyPackage);
   assert.equal(searchedPackage.json().items.length,1);
   assert.equal(searchedPackage.json().items[0].source,'package');
+  const inactiveDemo=(await db.query<{id:string}>(`INSERT INTO services
+    (name,category,price_cop,active,is_test) VALUES('DEMO: tarifa interna','clinico',1,false,true)
+    RETURNING id`)).rows[0]!.id;
+  const approval=await readFile(new URL('../db/011_v2_initial_catalog.sql',import.meta.url),'utf8');
+  await db.query(approval);
+  await db.query(approval);
+  const approvedPackage=await get('/catalog/search?q=salud%20renal');
+  assert.equal(approvedPackage.json().items[0].priceApproved,true);
+  const inactive=await db.query<{is_test:boolean}>('SELECT is_test FROM services WHERE id=$1',
+    [inactiveDemo]);
+  assert.equal(inactive.rows[0]!.is_test,true);
+  const packageReply=await processForPhone('+57322'+String(Math.floor(Math.random()*1e8)).padStart(8,'0'),
+    '¿Cuánto cuesta SALUD RENAL?',{},null);
+  assert.match(packageReply.response,/Precio del paquete:.*50\.000/i);
+  const catalogAdmin=(await db.query<{id:string}>(`INSERT INTO staff_users
+    (email,display_name,role,password_hash) VALUES($1,'Administración','administracion','test')
+    RETURNING id`,[`catalog-${randomUUID()}@example.test`])).rows[0]!.id;
+  const catalogSession=await createSession(catalogAdmin);
+  const newService=await app.inject({method:'POST',url:'/api/services',
+    headers:{authorization:`Bearer ${catalogSession}`},payload:{name:'Perfil lipídico inicial',
+      category:'clinico',priceCop:39000,durationMinutes:30,preparation:''}});
+  assert.equal(newService.statusCode,201,newService.body);
+  const foundNew=await get('/catalog/search?q=perfil%20lipidico%20inicial');
+  assert.equal(foundNew.json().items[0].source,'service');
+  assert.equal(foundNew.json().items[0].priceCents,3900000);
+  assert.equal(foundNew.json().items[0].priceApproved,true);
   for(const id of [service,glucose,creatinine])
     await db.query(`INSERT INTO v2_package_components(package_id,exam_id) VALUES($1,$2)`,[packageId,id]);
   const hemogramFull=(await db.query<{id:string}>(`INSERT INTO services
@@ -397,7 +424,6 @@ try {
   assert.equal(calendarContext.json().calendarId,'home@test.invalid');
   assert.equal(calendarContext.json().previousCalendarId,'onsite@test.invalid');
 
-  const {createSession}=await import('../apps/api/src/security.js');
   const operationsStaff=(await db.query<{id:string}>(`INSERT INTO staff_users
     (email,display_name,role,password_hash) VALUES('operations@test.invalid',
       'Recepción de prueba','recepcion','unused') RETURNING id`)).rows[0]!.id;

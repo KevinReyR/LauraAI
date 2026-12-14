@@ -122,19 +122,19 @@ export default function Content({api}:{api:Api}) {
       await api.put('/v2/content/coverage-zones',{
         municipality,neighborhood,feeCents:Number(feeCents),active:true
       });
-      await load();setNotice('Zona de prueba guardada.');
+      await load();setNotice('Zona guardada.');
       setMunicipality('');setNeighborhood('');setFeeCents('');
     } catch(cause){setError((cause as Error).message);}
   }
 
   return <div className="stack gap-lg">
-    <div className="intro-row"><p>Los precios, sedes y horarios se consultan como datos exactos. Las preguntas frecuentes y preparaciones publicadas alimentan la búsqueda RAG.</p><span className="subtle-badge">Contenido ficticio</span></div>
+    <div className="intro-row"><p>Los precios, sedes y horarios se consultan como datos exactos. Las preguntas frecuentes y preparaciones publicadas alimentan la búsqueda RAG.</p></div>
     <div className="segmented" role="tablist" aria-label="Tipo de contenido">{(['servicios','sedes','conocimiento'] as Section[]).map(item=><button role="tab" aria-selected={section===item} key={item} className={section===item?'active':''} onClick={()=>switchSection(item)}>{item==='conocimiento'?'Conocimiento':item==='sedes'?'Sedes':'Servicios'}</button>)}</div>
     <div className="two-column">
       <section className="panel">
         <div className="panel-heading padded-top"><div><p className="eyebrow">Publicación</p><h2>{section==='servicios'?'Catálogo':section==='sedes'?'Sedes y horarios':'Documentos'}</h2></div></div>
         <div className="list-rows">
-          {section==='servicios'&&services.map(item=><button key={item.id} className={`list-row ${selected===item.id?'selected':''}`} onClick={()=>choose('servicios',item.id)}><span><strong>{item.name}</strong><small>{item.category} · ${Number(item.price_cop).toLocaleString('es-CO')} COP</small></span><span className="tiny-status pending">Prueba</span></button>)}
+          {section==='servicios'&&services.map(item=><button key={item.id} className={`list-row ${selected===item.id?'selected':''}`} onClick={()=>choose('servicios',item.id)}><span><strong>{item.name}</strong><small>{item.category} · ${Number(item.price_cop).toLocaleString('es-CO')} COP</small></span>{item.active&&<span className="tiny-status">Activo</span>}</button>)}
           {section==='sedes'&&locations.map(item=><button key={item.id} className={`list-row ${selected===item.id?'selected':''}`} onClick={()=>choose('sedes',item.id)}><span><strong>{item.name}</strong><small>{item.address}</small></span></button>)}
           {section==='conocimiento'&&documents.map(item=><div key={item.id} className={`list-row document-row ${selected===item.id?'selected':''}`}><button onClick={()=>choose('conocimiento',item.id)}><strong>{item.title}</strong><small>Versión {item.version} · {item.status==='published'?'Publicado':'Borrador'} · {item.category}</small></button><button className="text-button" onClick={()=>item.status==='published'?retire(item.id):publish(item.id)}>{item.status==='published'?'Retirar':'Publicar'}</button></div>)}
         </div>

@@ -46,7 +46,7 @@ export default function Operations({api}:{api:Api}) {
       </tbody></table></div>
     </section>
     {monitoring&&<section className="panel padded">
-      <div className="panel-heading"><div><p className="eyebrow">V2 · solo pruebas</p><h2>Salud de la cola e incidentes</h2></div></div>
+      <div className="panel-heading"><div><p className="eyebrow">Operación V2</p><h2>Salud de la cola e incidentes</h2></div></div>
       <p>Eventos pendientes: <strong>{monitoring.queue.pending}</strong> · Fallidos: <strong>{monitoring.queue.failed}</strong> · Más antiguo: <strong>{monitoring.queue.oldest_pending_seconds==null?'—':`${Math.round(monitoring.queue.oldest_pending_seconds/60)} min`}</strong></p>
       <div className="table-wrap"><table><thead><tr><th>Workflow</th><th>Código</th><th>Severidad</th><th>Fecha</th></tr></thead><tbody>
         {monitoring.incidents.map(item=><tr key={item.id}><td>{item.workflow_name}</td><td>{item.error_code}</td><td>{item.severity}</td><td>{new Date(item.created_at).toLocaleString('es-CO',{timeZone:'America/Bogota'})}</td></tr>)}

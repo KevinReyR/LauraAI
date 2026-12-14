@@ -551,7 +551,12 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
             if(!Number.isSafeInteger(total)) throw new ApiError(500,'Importe fuera de rango');
             const money=(value:number)=>(value/100).toLocaleString('es-CO',
               {style:'currency',currency:'COP',minimumFractionDigits:0,maximumFractionDigits:2});
-            response=`Cotización ${quoteId}: ${services.rows.map(row=>row.name).join(', ')}. Total individual: ${money(total)}.`;
+            const selectedPackages=await client.query<{service_id:string}>(
+              'SELECT service_id FROM v2_packages WHERE service_id=ANY($1::uuid[])',
+              [selectedServices]);
+            const amountLabel=services.rows.length===1&&selectedPackages.rowCount===1
+              ?'Precio del paquete':selectedPackages.rowCount?'Total de la cotización':'Total individual';
+            response=`Cotización ${quoteId}: ${services.rows.map(row=>row.name).join(', ')}. ${amountLabel}: ${money(total)}.`;
             const packages=await client.query<{id:string;name:string;price_cents:string;components:string[]}>(
               `SELECT p.service_id AS id,s.name,(s.price_cop*100)::bigint::text AS price_cents,
                 array_agg(c.exam_id::text) AS components FROM v2_packages p
