@@ -8,7 +8,9 @@ type Service = {id:string;name:string;duration_minutes:number;active:boolean};
 type Location = {id:string;name:string};
 type Rule = {id:string;kind:'sede'|'domicilio';weekday:number;start_time:string;end_time:string;slot_minutes:number;capacity:number;location_id:string|null};
 type Slot = {rule_id:string;starts_at:string;capacity:number;used:number;location_id:string|null};
-type Appointment = {id:string;full_name:string;service_id:string|null;service_name:string|null;location_name:string|null;kind:string;starts_at:string;status:string;sync_state:string};
+type Appointment = {id:string;full_name:string;service_id:string|null;service_ids:string[]|null;
+  service_name:string|null;location_name:string|null;kind:string;starts_at:string;
+  ends_at:string;status:string;sync_state:string};
 type ExamQuote = {quoteId:string;appointmentVersion:string;items:Array<{id:string;name:string;priceCents:number}>;
   serviceTotalCents:number;travelFeeCents:number;totalCents:number;expiresInMinutes:number};
 
@@ -61,9 +63,13 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
     if (!canEdit) return;
     const params = new URLSearchParams({kind,date});
     if (kind==='sede' && locationId) params.set('locationId',locationId);
-    if (serviceId) params.set('serviceId',serviceId);
+    const selectedAppointment=appointments.find(item=>item.id===rescheduleId);
+    if(selectedAppointment?.service_ids?.length && selectedAppointment.service_ids.length>1){
+      params.set('durationMinutes',String(Math.round((new Date(selectedAppointment.ends_at).getTime()-
+        new Date(selectedAppointment.starts_at).getTime())/60000)));
+    }else if (serviceId) params.set('serviceId',serviceId);
     void api.get<{items:Slot[]}>(`/availability?${params}`).then(result=>setSlots(result.items)).catch(cause=>setError((cause as Error).message));
-  },[api,kind,date,locationId,serviceId,rules.length,appointments.length]);
+  },[api,kind,date,locationId,serviceId,rescheduleId,rules.length,appointments]);
 
   async function saveRule(event:FormEvent) {
     event.preventDefault();setError('');setNotice('');
@@ -125,7 +131,7 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
     <section className="panel padded">
       <div className="panel-heading"><div><p className="eyebrow">Próximas</p><h2>Citas y domicilios</h2></div><span className="count">{appointments.filter(a=>a.status==='confirmed').length}</span></div>
       {!appointments.length?<div className="agenda-empty"><CalendarBlankIcon /><strong>Aún no hay citas registradas</strong><p>Cuando confirmes una cita o domicilio, aparecerá aquí con el estado de sincronización.</p></div>:<div className="table-wrap"><table><thead><tr><th>Paciente</th><th>Servicio</th><th>Tipo</th><th>Horario</th><th>Calendar</th><th></th></tr></thead><tbody>
-        {appointments.map(item=><tr key={item.id} className={item.status==='cancelled'?'dimmed':''}><td><strong>{item.full_name}</strong></td><td>{item.service_name||'Sin especificar'}</td><td>{item.kind==='sede'?item.location_name||'Sede':'Domicilio'}</td><td>{showDate(item.starts_at)}<small>{item.status==='cancelled'?'Cancelada':'Confirmada'}</small></td><td><span className={`tiny-status ${item.sync_state==='synced'?'ok':'pending'}`}>{item.sync_state}</span></td><td>{canEdit&&item.status==='confirmed'&&<div className="row gap-sm"><button className="text-button" onClick={()=>{setRescheduleId(item.id);setKind(item.kind as 'sede'|'domicilio');setServiceId(item.service_id||'');window.scrollTo({top:0,behavior:'smooth'})}}>Mover</button>{item.service_id&&examIds.includes(item.service_id)&&<button className="text-button" onClick={()=>{setEditExamsId(item.id);setSelectedExamIds([item.service_id!]);setExamQuote(null);}}>Exámenes</button>}<button className="text-button danger" onClick={()=>cancel(item.id)}>Cancelar</button></div>}</td></tr>)}
+        {appointments.map(item=><tr key={item.id} className={item.status==='cancelled'?'dimmed':''}><td><strong>{item.full_name}</strong></td><td>{item.service_name||'Sin especificar'}</td><td>{item.kind==='sede'?item.location_name||'Sede':'Domicilio'}</td><td>{showDate(item.starts_at)}<small>{item.status==='cancelled'?'Cancelada':'Confirmada'}</small></td><td><span className={`tiny-status ${item.sync_state==='synced'?'ok':'pending'}`}>{item.sync_state}</span></td><td>{canEdit&&item.status==='confirmed'&&<div className="row gap-sm"><button className="text-button" onClick={()=>{setRescheduleId(item.id);setKind(item.kind as 'sede'|'domicilio');setServiceId(item.service_id||'');window.scrollTo({top:0,behavior:'smooth'})}}>Mover</button>{item.service_id&&examIds.includes(item.service_id)&&<button className="text-button" onClick={()=>{setEditExamsId(item.id);setSelectedExamIds(item.service_ids?.length?item.service_ids:[item.service_id!]);setExamQuote(null);}}>Exámenes</button>}<button className="text-button danger" onClick={()=>cancel(item.id)}>Cancelar</button></div>}</td></tr>)}
       </tbody></table></div>}
     </section>
     {canEdit&&editExamsId&&<section className="panel padded stack gap-md">

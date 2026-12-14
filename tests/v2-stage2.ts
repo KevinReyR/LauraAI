@@ -7,7 +7,7 @@ if(!process.env.DATABASE_URL?.includes('sainsa_v2_test_'))
   throw new Error('Use a disposable sainsa_v2_test_ database');
 const {db}=await import('../apps/api/src/db.js');
 const {createSession}=await import('../apps/api/src/security.js');
-const {findAvailability}=await import('../apps/api/src/routes/appointments.js');
+const {findAvailability,appointmentRoutes}=await import('../apps/api/src/routes/appointments.js');
 const {v2Routes}=await import('../apps/api/src/routes/v2.js');
 const {v2OrchestratorRoutes}=await import('../apps/api/src/routes/v2-orchestrator.js');
 const {v2BookingRoutes}=await import('../apps/api/src/routes/v2-bookings.js');
@@ -23,7 +23,7 @@ app.setErrorHandler((error,_request,reply)=>reply.code((error as {statusCode?:nu
   .send({error:error.message}));
 for(const route of [v2Routes,v2OrchestratorRoutes,v2BookingRoutes,v2KnowledgeRoutes,
   v2CommercialRoutes,v2ReminderRoutes,v2ResultRoutes,v2CalendarRoutes,v2OperationsRoutes,
-  contentRoutes]) await app.register(route,{prefix:'/api'});
+  contentRoutes,appointmentRoutes]) await app.register(route,{prefix:'/api'});
 const headers={'x-workflow-secret':process.env.WORKFLOW_SECRET!};
 const post=(path:string,payload:unknown)=>app.inject({method:'POST',url:`/api/integration/v2${path}`,
   headers,payload});
@@ -51,9 +51,10 @@ async function processMessage(body:string){
   return {message,result:result.json() as {response:string;intents:string[];stage:string}};
 }
 async function processForPhone(number:string,body:string,context:Record<string,unknown>,
-  intent:string|null='exam_search'){
+  intent:string|null='exam_search',interactiveId?:string){
   const inbound=await post('/inbound',{events:[{eventType:'message',
-    externalId:randomUUID(),phone:number,messageType:'text',body}]});
+    externalId:randomUUID(),phone:number,messageType:interactiveId?'button':'text',
+    body,...(interactiveId?{interactiveId}:{})}]});
   assert.equal(inbound.statusCode,200,inbound.body);
   const message=inbound.json().items[0] as {messageId:string;conversationId:string;
     contactId:string};
@@ -372,6 +373,13 @@ try {
   assert.equal(combinedAppointments.rowCount,1);
   assert.equal(Number(combinedAppointments.rows[0]!.minutes),60);
   assert.equal(combinedAppointments.rows[0]!.count,2);
+  const agenda=await app.inject({method:'GET',url:'/api/appointments',
+    headers:{authorization:`Bearer ${catalogSession}`}});
+  assert.equal(agenda.statusCode,200,agenda.body);
+  const agendaItem=agenda.json().items.find((item:{id:string})=>
+    item.id===combinedAppointments.rows[0]!.id);
+  assert.match(agendaItem.service_name,/Glucosa.*Hemograma/);
+  assert.equal(agendaItem.service_ids.length,2);
   const afterCombined=await findAvailability({kind:'sede',date:combinedDate,
     locationId:location,serviceId:glucose});
   assert.ok(!(afterCombined.items as Array<{starts_at:Date}>).some(row=>
@@ -411,6 +419,34 @@ try {
     [changedPriceStart.message.contactId]);
   assert.equal(noPrematureBooking.rows[0]!.count,0);
   await db.query('UPDATE services SET price_cop=25000 WHERE id=$1',[service]);
+
+  const buttonDate=nextDate(18);
+  await db.query(`INSERT INTO availability_rules
+    (kind,location_id,weekday,start_time,end_time,slot_minutes,capacity)
+    VALUES('sede',$1,$2,'07:00','11:00',30,1)`,[location,weekday(buttonDate)]);
+  const buttonPhone='+57325'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  const buttonStart=await processForPhone(buttonPhone,
+    `Quiero una cita de Hemograma el ${buttonDate} en sede`,{},'onsite_booking');
+  assert.match(buttonStart.response,/Más horarios/);
+  const firstButtons=await db.query<{buttons:Array<{id:string;title:string}>}>(
+    `SELECT payload->'buttons' AS buttons FROM integration_outbox
+     WHERE dedupe_key=$1`,[`v2-reply:${buttonStart.message.messageId}`]);
+  assert.equal(firstButtons.rows[0]!.buttons.length,3);
+  assert.ok(firstButtons.rows[0]!.buttons.every(button=>button.id.startsWith('offer:')));
+  const later=await processForPhone(buttonPhone,'Más horarios',{},null);
+  const laterButtons=await db.query<{buttons:Array<{id:string;title:string}>}>(
+    `SELECT payload->'buttons' AS buttons FROM integration_outbox
+     WHERE dedupe_key=$1`,[`v2-reply:${later.message.messageId}`]);
+  assert.equal(laterButtons.rows[0]!.buttons.length,2);
+  const selectedButton=await processForPhone(buttonPhone,laterButtons.rows[0]!.buttons[0]!.title,
+    {},null,laterButtons.rows[0]!.buttons[0]!.id);
+  assert.match(selectedButton.response,/nombre completo/i);
+  const stalePhone='+57326'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  await processForPhone(stalePhone,
+    `Quiero una cita de Hemograma el ${buttonDate} en sede`,{},'onsite_booking');
+  const stale=await processForPhone(stalePhone,firstButtons.rows[0]!.buttons[0]!.title,
+    {},null,firstButtons.rows[0]!.buttons[0]!.id);
+  assert.match(stale.response,/ya no está disponible/i);
 
   const homeDate=nextDate(7);
   await db.query(`INSERT INTO availability_rules

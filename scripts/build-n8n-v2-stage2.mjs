@@ -429,7 +429,12 @@ const dispatcher=[schedule('V2 Dispatcher Schedule',-900,0),
   code('Text Event Only',-220,-480,`return $input.all().filter(item=>[
     'whatsapp.text','whatsapp.assistant.reply','whatsapp.appointment.confirmation',
     'whatsapp.appointment.rescheduled',
-    'whatsapp.appointment.cancelled'].includes(item.json.kind));`),
+    'whatsapp.appointment.cancelled'].includes(item.json.kind)&&
+    !(item.json.kind==='whatsapp.assistant.reply'&&item.json.payload?.buttons?.length));`),
+  code('Button Event Only',-220,-600,`return $input.all().filter(item=>
+    item.json.kind==='whatsapp.assistant.reply'&&
+    Array.isArray(item.json.payload?.buttons)&&
+    item.json.payload.buttons.length>=1&&item.json.payload.buttons.length<=3);`),
   code('Reminder Event Only',-220,-360,`return $input.all().filter(item=>item.json.kind==='whatsapp.appointment.reminder');`),
   code('Notice Event Only',-220,-240,`return $input.all().filter(item=>item.json.kind==='whatsapp.result.notice');`),
   code('Document Event Only',-220,0,`return $input.all().filter(item=>item.json.kind==='whatsapp.document');`),
@@ -445,6 +450,16 @@ const dispatcher=[schedule('V2 Dispatcher Schedule',-900,0),
   wa('Send V2 Text',{operation:'send',messageType:'text',
     recipientPhoneNumber:expr('$json.payload.to'),
     textBody:expr("$json.payload.text || 'Tu cita con SAINSA IPS ha sido actualizada. Consulta este chat para más información.'")},20,-480),
+  node('Send V2 Hour Buttons','n8n-nodes-base.httpRequest',4.2,20,-600,{
+    method:'POST',url:expr("'https://graph.facebook.com/v24.0/' + $env.SAINSA_WA_PHONE_ID + '/messages'"),
+    authentication:'predefinedCredentialType',nodeCredentialType:'whatsAppApi',
+    sendBody:true,specifyBody:'json',
+    jsonBody:expr(`JSON.stringify({messaging_product:'whatsapp',
+      to:$json.payload.to.replace(/\\D/g,''),type:'interactive',interactive:{type:'button',
+      body:{text:$json.payload.text},action:{buttons:$json.payload.buttons.map(button=>({
+        type:'reply',reply:{id:button.id,title:button.title} } ))} } })`),options:{}},
+    {credentials:{whatsAppApi:{id:'S9LY8NpylUyaqcPm',name:'WhatsApp account'}},
+      onError:'continueRegularOutput'}),
   wa('Send Approved Reminder Template',{operation:'sendTemplate',
     recipientPhoneNumber:expr('$json.payload.to'),
     template:expr('$env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE'),
@@ -463,6 +478,7 @@ const dispatcher=[schedule('V2 Dispatcher Schedule',-900,0),
   call('Run Knowledge Indexer','SAINSA_V2_WF13_ID',20,480),
   code('Staff Inbox Recorded',20,720,`return $input.all().map(item=>({json:{success:true}}));`),
   ack('Complete Text Event',260,-480,'Text Event Only','Send V2 Text',"$json.messages?.[0]?.id"),
+  ack('Complete Button Event',260,-600,'Button Event Only','Send V2 Hour Buttons',"$json.messages?.[0]?.id"),
   ack('Complete Reminder Event',260,-360,'Reminder Event Only','Send Approved Reminder Template',"$json.messages?.[0]?.id"),
   ack('Complete Notice Event',260,-240,'Notice Event Only','Send V2 Result Notice',"$json.messages?.[0]?.id"),
   ack('Complete Document Event',500,0,'Document Event Only','Send V2 Protected PDF',"$json.messages?.[0]?.id"),
@@ -478,9 +494,10 @@ const dispatchLinks=connections('V2 Dispatcher Schedule','Claim V2 Batch','Each 
 branch(dispatchLinks,'Authorize V2 Event','Authorized V2 Event');
 branch(dispatchLinks,'Authorize V2 Event','Obsolete V2 Event');
 branch(dispatchLinks,'Obsolete V2 Event','Complete Obsolete Event');
-for(const name of ['Text Event Only','Reminder Event Only','Notice Event Only','Document Event Only','Calendar Event Only',
+for(const name of ['Text Event Only','Button Event Only','Reminder Event Only','Notice Event Only','Document Event Only','Calendar Event Only',
   'Index Event Only','Staff Event Only','Unknown Event Only']) branch(dispatchLinks,'Authorized V2 Event',name);
 for(const names of [['Text Event Only','Send V2 Text','Complete Text Event'],
+  ['Button Event Only','Send V2 Hour Buttons','Complete Button Event'],
   ['Reminder Event Only','Send Approved Reminder Template','Complete Reminder Event'],
   ['Notice Event Only','Send V2 Result Notice','Complete Notice Event'],
   ['Document Event Only','Download V2 PDF','Send V2 Protected PDF','Complete Document Event'],

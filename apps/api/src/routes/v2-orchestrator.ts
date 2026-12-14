@@ -263,6 +263,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
           ['exam_search','faq'].includes(intents[0]!) && !/\b(precio|cuanto cuesta|horario|preparacion)\b/.test(input))
         intents=[state.current_intent as Intent];
       let response='';
+      let replyButtons:Array<{id:string;title:string}>=[];
       let nextIntent:Intent=intents[0]!;
       const pausedBooking=(state.current_intent==='onsite_booking'||
         state.current_intent==='home_booking')&&
@@ -619,12 +620,25 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
             FROM appointment_offers WHERE conversation_id=$1 AND contact_id=$2
             AND consumer_version=2 AND expires_at>now() AND redeemed_at IS NULL
             ORDER BY starts_at LIMIT 5`,[current.conversation_id,person.contact_id]);
+          const interactiveId=typeof current.metadata?.interactiveId==='string'
+            ?current.metadata.interactiveId:'';
+          const buttonId=/^offer:([0-9a-f-]{36})$/i.exec(interactiveId)?.[1];
+          const more=/^(mas horarios|ver mas horarios|mas opciones)$/.test(input);
           const ordinal=/^[1-5]$/.test(input)?Number(input)-1:-1;
           const minutes=desiredMinutes(current.body);
-          const chosen=ordinal>=0?offers.rows[ordinal]:offers.rows.find(row=>
-            minutes!==null&&slotMinutes(row.starts_at)===minutes);
-          if(!chosen){
-            stage='select_time';response='No identifiqué ese horario entre los disponibles. Puedes responder con la hora o con el número de la opción que prefieres.';
+          const chosen=interactiveId.startsWith('offer:')
+            ?offers.rows.find(row=>row.id===buttonId)
+            :ordinal>=0?offers.rows[ordinal]:offers.rows.find(row=>
+              minutes!==null&&slotMinutes(row.starts_at)===minutes);
+          if(more&&offers.rows.length>3){
+            stage='select_time';
+            replyButtons=offers.rows.slice(3).map(row=>({id:`offer:${row.id}`,
+              title:localTime(row.starts_at)}));
+            response='También tengo estos horarios. Elige el que mejor te quede o escríbeme otra hora.';
+          }else if(!chosen){
+            stage='select_time';response=interactiveId.startsWith('offer:')
+              ?'Ese horario ya no está disponible. Dime qué fecha prefieres y busco opciones nuevas.'
+              :'No identifiqué ese horario entre los disponibles. Puedes responder con la hora o con el número de la opción que prefieres.';
           }else{
             pendingConfirmation={offerId:chosen.id};
             stage=selectedPatientName?'collect_address':'collect_name';
@@ -724,7 +738,10 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
               if(exact){pendingConfirmation={offerId:exact.id};stage='collect_name';
                 response=`Sí, tenemos ${localTime(exact.starts_at)}. ¿Me confirmas el nombre completo del paciente?`;}
               else{stage='select_time';
-                response=`Tengo estos horarios para ${requestedDate}:\n${offers.map((row,index)=>`${index+1}. ${localTime(row.starts_at)}`).join('\n')}\n¿Cuál te queda mejor?`;
+                replyButtons=offers.slice(0,3).map(row=>({id:`offer:${row.id}`,
+                  title:localTime(row.starts_at)}));
+                response=`Tengo estos horarios para ${requestedDate}. ¿Cuál te queda mejor?`+
+                  (offers.length>3?' Si quieres ver otros, responde «Más horarios».':'');
                 if(requestedTime!==null) response=`No encontré las ${current.body.trim()} entre los cupos disponibles. `+response;}
             }
           }
@@ -937,7 +954,8 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       await client.query(`INSERT INTO integration_outbox(kind,dedupe_key,payload,consumer_version,priority)
         VALUES('whatsapp.assistant.reply',$1,$2,2,10) ON CONFLICT(dedupe_key) DO NOTHING`,
         [`v2-reply:${id}`,JSON.stringify({messageId:id,conversationId:current.conversation_id,
-          to:person.phone_e164,text:response,handoff:nextIntent==='human_handoff'})]);
+          to:person.phone_e164,text:response,buttons:replyButtons,
+          handoff:nextIntent==='human_handoff'})]);
       await client.query(`UPDATE messages SET processing_status='processed',processed_at=now(),
         processing_token=NULL,processing_locked_until=NULL,processing_error=NULL WHERE id=$1`,[id]);
       await client.query(`INSERT INTO audit_log(actor_id,action,entity_type,entity_id,detail)

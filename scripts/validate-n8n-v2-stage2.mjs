@@ -25,8 +25,11 @@ for(const file of files){
       assert.equal(item.credentials?.whatsAppApi?.name,'WhatsApp account');
     if(item.type==='n8n-nodes-base.googleCalendar')
       assert.equal(item.credentials?.googleCalendarOAuth2Api?.name,'Google Calendar account');
-    if(item.parameters.authentication==='predefinedCredentialType')
-      assert.equal(item.credentials?.openAiApi?.name,'OpenAi account');
+    if(item.parameters.authentication==='predefinedCredentialType'){
+      const credential=item.parameters.nodeCredentialType;
+      assert.equal(item.credentials?.[credential]?.name,
+        credential==='whatsAppApi'?'WhatsApp account':'OpenAi account');
+    }
   }
   for(const [source,outputs] of Object.entries(flow.connections)){
     assert.ok(names.has(source),`unknown source ${source}`);

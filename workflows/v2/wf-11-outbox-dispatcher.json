@@ -152,7 +152,20 @@
         -480
       ],
       "parameters": {
-        "jsCode": "return $input.all().filter(item=>[\n    'whatsapp.text','whatsapp.assistant.reply','whatsapp.appointment.confirmation',\n    'whatsapp.appointment.rescheduled',\n    'whatsapp.appointment.cancelled'].includes(item.json.kind));"
+        "jsCode": "return $input.all().filter(item=>[\n    'whatsapp.text','whatsapp.assistant.reply','whatsapp.appointment.confirmation',\n    'whatsapp.appointment.rescheduled',\n    'whatsapp.appointment.cancelled'].includes(item.json.kind)&&\n    !(item.json.kind==='whatsapp.assistant.reply'&&item.json.payload?.buttons?.length));"
+      }
+    },
+    {
+      "id": "175c0b7e-f151-45b5-aad8-865178d7d048",
+      "name": "Button Event Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        -600
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item=>\n    item.json.kind==='whatsapp.assistant.reply'&&\n    Array.isArray(item.json.payload?.buttons)&&\n    item.json.payload.buttons.length>=1&&item.json.payload.buttons.length<=3);"
       }
     },
     {
@@ -262,6 +275,33 @@
         "messageType": "text",
         "recipientPhoneNumber": "={{ $json.payload.to }}",
         "textBody": "={{ $json.payload.text || 'Tu cita con SAINSA IPS ha sido actualizada. Consulta este chat para más información.' }}"
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "S9LY8NpylUyaqcPm",
+          "name": "WhatsApp account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "6f9e18df-81d6-4ad2-a705-f0dfdb91b4bf",
+      "name": "Send V2 Hour Buttons",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        20,
+        -600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v24.0/' + $env.SAINSA_WA_PHONE_ID + '/messages' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({messaging_product:'whatsapp',\n      to:$json.payload.to.replace(/\\D/g,''),type:'interactive',interactive:{type:'button',\n      body:{text:$json.payload.text},action:{buttons:$json.payload.buttons.map(button=>({\n        type:'reply',reply:{id:button.id,title:button.title} } ))} } }) }}",
+        "options": {}
       },
       "credentials": {
         "whatsAppApi": {
@@ -479,6 +519,33 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify(({claimToken:$('Text Event Only').item.json.claim_token,success:$json.success!==false&&!$json.error,\n    obsolete:$json.obsolete===true,externalId:$json.messages?.[0]?.id,\n    errorCode:$json.error||$json.success===false?'EXTERNAL_ERROR':undefined,\n    retryable:($json.error||$json.success===false)&&!$('Text Event Only').item.json.kind.startsWith('whatsapp.')})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "9e074294-e10d-4481-acbd-5629fb4cac36",
+      "name": "Complete Button Event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        -600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAINSA_API_BASE.replace(/[/]$/,'') + '/api/integration/v2/' + (\"outbox/\" + $('Button Event Only').item.json.id + '/complete') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Workflow-Secret",
+              "value": "={{ $env.SAINSA_WORKFLOW_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({claimToken:$('Button Event Only').item.json.claim_token,success:$json.success!==false&&!$json.error,\n    obsolete:$json.obsolete===true,externalId:$json.messages?.[0]?.id,\n    errorCode:$json.error||$json.success===false?'EXTERNAL_ERROR':undefined,\n    retryable:($json.error||$json.success===false)&&!$('Button Event Only').item.json.kind.startsWith('whatsapp.')})) }}",
         "options": {}
       }
     },
@@ -742,6 +809,11 @@
             "index": 0
           },
           {
+            "node": "Button Event Only",
+            "type": "main",
+            "index": 0
+          },
+          {
             "node": "Reminder Event Only",
             "type": "main",
             "index": 0
@@ -795,6 +867,28 @@
         [
           {
             "node": "Complete Text Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Button Event Only": {
+      "main": [
+        [
+          {
+            "node": "Send V2 Hour Buttons",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send V2 Hour Buttons": {
+      "main": [
+        [
+          {
+            "node": "Complete Button Event",
             "type": "main",
             "index": 0
           }

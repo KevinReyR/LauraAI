@@ -71,6 +71,13 @@ assert.deepEqual(reminderNode?.parameters.components.component[0].bodyParameters
     '={{ $json.payload.time }}',
     '={{ $json.payload.modality }}'
   ]);
+const buttonNode=dispatcher.nodes.find(node=>node.name==='Send V2 Hour Buttons');
+assert.equal(buttonNode?.parameters.nodeCredentialType,'whatsAppApi');
+assert.equal(buttonNode?.credentials.whatsAppApi.name,'WhatsApp account');
+const buttonEvents=[{json:{id:'a',kind:'whatsapp.assistant.reply',payload:{buttons:[{id:'offer:one',title:'8:00 a. m.'}]}}},
+  {json:{id:'b',kind:'whatsapp.assistant.reply',payload:{buttons:[]}}}];
+assert.deepEqual((await run(dispatcher,'Button Event Only',buttonEvents)).map(item=>item.json.id),['a']);
+assert.deepEqual((await run(dispatcher,'Text Event Only',buttonEvents)).map(item=>item.json.id),['b']);
 const events=await run(dispatcher,'Each V2 Event',[{json:{items:[
   {id:'1',kind:'whatsapp.assistant.reply'},
   {id:'2',kind:'calendar.upsert'},

@@ -266,8 +266,16 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
     await requireStaff(request, ['administracion','recepcion','auxiliar']);
     const rows = await db.query(
       `SELECT a.*,c.full_name,c.phone_e164,
-         CASE WHEN s.active=true THEN s.name WHEN s.id IS NOT NULL THEN 'Servicio retirado'
-           ELSE NULL END AS service_name,l.name AS location_name
+         COALESCE((SELECT string_agg(CASE WHEN si.active THEN si.name
+           ELSE 'Servicio retirado' END, ', ' ORDER BY si.name)
+           FROM v2_appointment_items i JOIN services si ON si.id=i.service_id
+           WHERE i.appointment_id=a.id),
+           CASE WHEN s.active=true THEN s.name WHEN s.id IS NOT NULL
+             THEN 'Servicio retirado' ELSE NULL END) AS service_name,
+         (SELECT array_agg(i.service_id::text ORDER BY si.name)
+           FROM v2_appointment_items i JOIN services si ON si.id=i.service_id
+           WHERE i.appointment_id=a.id) AS service_ids,
+         l.name AS location_name
        FROM appointments a JOIN contacts c ON c.id=a.contact_id
        LEFT JOIN services s ON s.id=a.service_id LEFT JOIN locations l ON l.id=a.location_id
        WHERE a.starts_at>now()-interval '30 days' ORDER BY a.starts_at LIMIT 300`

@@ -43,6 +43,8 @@ Para un futuro corte, desactivar primero el gateway/worker V1 del número de pru
 
 Para los recordatorios de cita, usar únicamente `sainsa_recordatorio_cita_v2|es_CO` una vez que Meta marque la plantilla como `APPROVED`. WF-11 debe enviar los tres parámetros del cuerpo en orden: fecha `DD/MM/YYYY`, hora de Bogotá y modalidad `sede` o `domicilio`. Activar solo las políticas `advance` (24 horas) y `near` (2 horas) con el texto exacto de la plantilla; `preparation` permanece apagada. Confirmar consentimiento físico registrado y `sync_state=synced` antes del encolado y nuevamente antes del envío. Si se desactiva el servicio, apagar primero `SAINSA_V2_REMINDERS_ENABLED`; los eventos pendientes dejarán de autorizarse.
 
+SAINSA confirmó el 14/12/2026 que Meta aprobó `sainsa_recordatorio_cita_v2` en `es_CO` y que el cuerpo coincide exactamente con `APPOINTMENT_REMINDER_TEXT`. Registrar el nombre y el idioma en `SAINSA_APPOINTMENT_REMINDER_TEMPLATE` tanto en la API como en n8n antes de publicar WF-10. Verificar un envío controlado y su estado de entrega; la aprobación de la plantilla por sí sola no demuestra que el número y la credencial puedan enviarla.
+
 ## Recuperación y reversión
 
 Si se detecta una falla, detener primero WF-01 y WF-11 V2, conservar la base y los eventos para conciliación, y devolver las conversaciones activas a Recepción. Conciliar manualmente mensajes cuyo estado externo sea incierto antes de reintentar; el sistema no los reenvía automáticamente. Verificar eventos Calendar pendientes contra ambos calendarios de prueba. Para regresar a V1, reactivar su gateway/worker solo después de detener los equivalentes V2. Las migraciones son aditivas: no borrar tablas V2 ni revertirlas mientras existan citas, resultados u outbox pendientes.
