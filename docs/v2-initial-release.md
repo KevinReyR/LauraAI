@@ -6,4 +6,8 @@ La migración `db/011_v2_initial_catalog.sql` marca como aprobados únicamente e
 
 Un examen que solo aparece por nombre en un documento publicado no tiene tarifa cargada y sigue remitiéndose a Recepción para conocer el precio. Los documentos de conocimiento se usan únicamente si están publicados y vigentes; las preparaciones requieren aprobación clínica. Este cambio no habilita por sí mismo la entrega de resultados ni modifica los controles de recordatorios.
 
-Verificar tras el despliegue: 18 paquetes aprobados en `/integration/v2/catalog/packages`, búsqueda de un paquete con `priceApproved=true`, cotización del mismo paquete por el orquestador, ausencia de `DEMO` en la búsqueda y salud de API y panel. El historial de validación con datos ficticios se conserva en la documentación anterior como registro de pruebas.
+## Despliegue y verificación
+
+El 14 de diciembre de 2026 se aplicó la migración en el entorno aislado y en producción: actualizó exactamente 18 paquetes activos. En el entorno aislado se verificó que la búsqueda de SALUD RENAL devuelve su precio aprobado, que el orquestador responde «Precio del paquete: $ 50.000» y que los servicios `DEMO` inactivos no aparecen. La API de producción respondió HTTP 200 en salud después de reconstruirla con el último código. El portal se publicó en [Netlify](https://sensational-cat-5f1164.netlify.app/) y respondió HTTP 200 con el título «SAINSA IPS · Portal de gestión» y el bundle `index-CgyAReOS.js`.
+
+Las pruebas locales `npm run typecheck`, `npm run build` y `npm run test:v2:local` pasaron. No se envió una conversación real por WhatsApp en esta verificación; la cotización se probó mediante el orquestador en el entorno aislado. El historial de validación con datos ficticios se conserva en la documentación anterior como registro de pruebas.
