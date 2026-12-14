@@ -36,7 +36,7 @@
 | 30 | Falla de WhatsApp | Parcial | Fallo simulado queda sin reintento automático; falta error real controlado de Meta. |
 | 31 | Falla de Calendar | Parcial conectado | Una creación real dejó el evento en Google sin completar el outbox; el primer despacho quedó `failed`. WF-12 se corrigió para actualizar el ID existente, WF-11 reintentó y la cita quedó `synced`. Falta verificar fallos de permiso y red. |
 | 32 | Falla en transferencia humana | Parcial | Transacción backend; falta fallo conectado de n8n. |
-| 33 | 100 recordatorios | Local; preparación aislada | 100 eventos en lote sin duplicados; ahora se exige cita sincronizada, consentimiento y plantilla exacta. WF-11 aislado contiene fecha, hora y modalidad. Falta aprobación de Meta y envío conectado. |
+| 33 | 100 recordatorios | Local; producción habilitada | 100 eventos en lote sin duplicados; se exige cita sincronizada, consentimiento y plantilla exacta. SAINSA confirmó la aprobación de `sainsa_recordatorio_cita_v2|es_CO`; WF-10 y las políticas de 24 y 2 horas están activos. Falta una cita elegible para verificar el primer envío y la entrega conectada. |
 | 34 | Recuperar evento abandonado | Local | Token vencido y nuevo reclamo en etapa 1. |
 | 35 | Evento desconocido | Local | No puede completarse como éxito; WF-11 lo marca fallido. |
 | 36 | Resultado no autorizado | Local | Función apagada, identidad y consentimiento verificados. |
@@ -47,4 +47,4 @@
 | 41 | Reindexación fallida | Local | Versión previa permanece activa tras rechazo de versión. |
 | 42 | Cambio de cita con eventos pendientes | Parcial | Versionado y operación obsoleta implementados; falta Calendar conectado. |
 
-**Pendientes transversales:** prueba conectada de los flujos aún parciales; plantilla de recordatorio pendiente de aprobación en Meta; tarifas, zonas, protocolos y retención aprobados por SAINSA. La visita compartida, el reparto en centavos, la asignación logística y el cambio de exámenes de una cita individual pasaron pruebas locales, pero falta su prueba conectada y recorrido conversacional completo. El usuario autorizó activar recordatorios de cita a 24 y 2 horas una vez que la plantilla sea aprobada y validada; resultados y preparación permanecen apagados.
+**Pendientes transversales:** prueba conectada de los flujos aún parciales; primer recordatorio entregado a una cita elegible; valores individuales no aprobados, zonas, protocolos y retención pendientes de SAINSA. La visita compartida, el reparto en centavos, la asignación logística y el cambio de exámenes de una cita individual pasaron pruebas locales, pero falta su prueba conectada y recorrido conversacional completo. Los recordatorios de cita a 24 y 2 horas están activos; resultados y preparación permanecen apagados.

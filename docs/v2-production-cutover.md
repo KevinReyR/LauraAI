@@ -1,6 +1,13 @@
 # Corte V2 en producción
 
-**Fecha:** 12 de diciembre de 2026. **Estado:** despliegue técnico activo; saludo real recibido y respondido. Recordatorios de citas en preparación.
+**Fecha del corte inicial:** 12 de diciembre de 2026. **Estado actualizado al 14 de diciembre:** despliegue técnico activo; 13 flujos V2 publicados, recordatorios de cita a 24 y 2 horas habilitados, resultados V2 y preparación inactivos. Las secciones del corte inicial que siguen registran el estado de ese día; la actualización vigente aparece a continuación.
+
+## Actualización del 14 de diciembre de 2026
+
+- Se publicó WF-11 con envío de hasta tres botones de horario por WhatsApp y un paso para consultar dos opciones adicionales. La API valida que la hora seleccionada pertenezca a las ofertas activas del contacto y conversación. En el n8n aislado Meta aceptó un mensaje de tres botones y devolvió un `wamid`; la entrega en el teléfono no se confirmó de manera independiente.
+- SAINSA confirmó la aprobación de la plantilla `sainsa_recordatorio_cita_v2|es_CO` y la coincidencia exacta del texto. Se configuró la plantilla en API y n8n, se habilitó `SAINSA_V2_REMINDERS_ENABLED=true`, se publicó WF-10 y se activaron las políticas de 24 y 2 horas. La política de preparación continúa apagada. La API de encolado respondió `enabled=true, queued=0` porque no había una cita futura que reuniera confirmación, sincronización y consentimiento; aún falta comprobar un envío real y su entrega.
+- La API y n8n respondieron HTTP 200 después del despliegue. El panel actualizado se publicó en [Netlify](https://sensational-cat-5f1164.netlify.app/) y el HTML público sirvió el paquete `index-CF45-gA-.js` con HTTP 200. La corrección de Agenda muestra todos los exámenes asociados a una cita.
+- Los respaldos previos a estos cambios de WF-11 y de los archivos de entorno están en el VPS, bajo `/opt/sainsa-v2-prod/.data/`, restringidos a root. No se copiaron secretos al repositorio.
 
 ## Despliegue realizado
 

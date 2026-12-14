@@ -1,6 +1,6 @@
 # SAINSA: asistente y sistema de gestión
 
-**V2 en producción técnica:** la API, las migraciones y el panel Netlify V2 están desplegados; 12 de los 14 flujos V2 están publicados en n8n. Los tres flujos SAINSA V1 están inactivos. Resultados y recordatorios V2 siguen apagados hasta la aprobación de SAINSA. El saludo real y una respuesta a consulta de precio ya quedaron entregados por WhatsApp; las citas reales completas siguen pendientes en el [corte de producción](docs/v2-production-cutover.md). Consulte también el [estado de la etapa 2](docs/v2-stage-2-progress.md), la [matriz de 42 escenarios](docs/v2-acceptance-matrix.md) y el [manual de operación](docs/v2-stage-2-operations.md). Los apartados históricos de V1 que siguen describen el piloto anterior.
+**V2 en producción técnica (14 de diciembre de 2026):** la API, las migraciones y el panel Netlify V2 están desplegados; 13 de los 14 flujos V2 están publicados en n8n. Los tres flujos SAINSA V1 están inactivos. Los recordatorios de cita a 24 y 2 horas están habilitados con la plantilla aprobada por SAINSA; la preparación y la entrega de resultados V2 siguen apagadas. La selección de hora ofrece tres botones y una opción para ver dos horarios más. Meta aceptó un mensaje de botones en el entorno aislado; queda por verificar la entrega de un recordatorio a una cita elegible y una reserva real completa por WhatsApp. Consulte el [corte de producción](docs/v2-production-cutover.md), el [estado de la etapa 2](docs/v2-stage-2-progress.md), la [matriz de 42 escenarios](docs/v2-acceptance-matrix.md) y el [manual de operación](docs/v2-stage-2-operations.md). Los apartados históricos de V1 describen la versión anterior.
 
 Piloto con WhatsApp Business Platform, n8n, PostgreSQL, Redis, panel React/Vite en Netlify y API Fastify en el VPS. El alcance aprobado está en el [plan de SAINSA](https://chatgpt.com/space/page_637b3daee8d4819186da350140b9c7b6).
 
@@ -27,7 +27,7 @@ La API local utiliza `DATABASE_URL`, `REDIS_URL`, `WEB_ORIGIN`, `WORKFLOW_SECRET
 - **Netlify:** `netlify.toml` compila `apps/web` y publica `apps/web/dist` en `https://sensational-cat-5f1164.netlify.app/`. `VITE_API_BASE` apunta a la API HTTPS del VPS.
 - **VPS:** la API está detrás de Traefik en `https://api.srv1298580.hstgr.cloud`; PostgreSQL, Redis y los PDF permanecen dentro de la pila aislada. `WEB_ORIGIN` debe coincidir con el origen del portal. Consulte [el despliegue](docs/vps-deployment.md).
 - **PostgreSQL:** `db/001_core.sql` define el esquema; `db/002_pgvector.sql` define el índice vectorial. En el VPS se verificaron `pgvector` y los fragmentos RAG.
-- **n8n:** 12 flujos V2 están publicados con calendarios separados para sede y domicilio; WF-09 y WF-10 siguen inactivos. Los tres flujos SAINSA V1 están inactivos. Véase [el corte V2](docs/v2-production-cutover.md). `Dental Appointments` permanece sin cambios.
+- **n8n:** 13 flujos V2 están publicados con calendarios separados para sede y domicilio; WF-09 sigue inactivo. Los tres flujos SAINSA V1 están inactivos. Véase [el corte V2](docs/v2-production-cutover.md). `Dental Appointments` permanece sin cambios.
 
 ## Seguridad del piloto
 
