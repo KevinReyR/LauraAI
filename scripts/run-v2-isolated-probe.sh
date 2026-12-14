@@ -10,7 +10,7 @@ credential_id="$2"
 recipient="${3:-}"
 message="${*:4}"
 case "$kind" in
-  openai|calendar-onsite|calendar-home|calendar-onsite-id|calendar-onsite-parity|calendar-onsite-exact|calendar-onsite-lookup|synthetic-greeting) test "$#" -eq 2 ;;
+  openai|calendar-onsite|calendar-home|calendar-onsite-id|calendar-onsite-parity|calendar-onsite-exact|calendar-onsite-lookup|template-lookup|synthetic-greeting) test "$#" -eq 2 ;;
   whatsapp|whatsapp-buttons|synthetic-live-greeting) test "$#" -eq 3 ;;
   synthetic-message) test "$#" -ge 4 && test -n "$recipient" && test -n "$message" ;;
   *) printf 'unknown probe kind\n' >&2; exit 2 ;;
