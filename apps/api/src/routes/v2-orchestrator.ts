@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { randomInt } from 'node:crypto';
+import type {PoolClient} from 'pg';
 import { db } from '../db.js';
 import { ApiError, requireWorkflow, uuid } from '../security.js';
 import { bookAppointment, findAvailability, rescheduleAppointment } from './appointments.js';
@@ -35,6 +36,9 @@ export function classifyV2(value: string): Intent[] {
   if (has(input,/\b(precio|costo|tarifa|cuanto cuesta|cuanto vale|cotiz\w*|examen(?:es)?|hemogramas?|glucosa|creatinina|paquetes?|electrocardiogramas?|laboratorio clinico)\b/)) intents.push('exam_search');
   if (has(input,/\b(horario|sede|ubicacion|direccion|medio de pago|convenio|preparacion)\b/)) intents.push('faq');
   if (!intents.length && has(input,/^(hola|buenos dias|buen dia|buenas|buenas tardes|saludos)[!., ]*$/)) intents.push('greeting');
+  if(intents.includes('exam_search')&&intents.some(x=>x==='onsite_booking'||x==='home_booking')&&
+      /\b(precio|costo|tarifa|cuanto cuesta|cuanto vale)\b/.test(input))
+    intents.sort((a,b)=>Number(b==='exam_search')-Number(a==='exam_search'));
   return intents.length ? intents : ['unknown'];
 }
 
@@ -59,9 +63,17 @@ function bogotaDate(value: Date): string {
 }
 function dateFromMessage(value: string): string | null {
   const input=normalized(value);
+  if (/\bpasado manana\b/.test(input)) return bogotaDate(new Date(Date.now()+2*86400000));
   if (/\bmanana\b/.test(input)) return bogotaDate(new Date(Date.now()+86400000));
   const iso=input.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
   if (iso) return iso[0];
+  const words=input.match(/\b(\d{1,2}) de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)(?: de (20\d{2}))?\b/);
+  if(words){
+    const month=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'].indexOf(words[2]!)+1;
+    const year=Number(words[3]??bogotaDate(new Date()).slice(0,4));
+    const candidate=`${year}-${String(month).padStart(2,'0')}-${words[1]!.padStart(2,'0')}`;
+    if(new Date(`${candidate}T12:00:00Z`).toISOString().slice(0,10)===candidate) return candidate;
+  }
   const dayNames=['domingo','lunes','martes','miercoles','jueves','viernes','sabado'];
   const day=dayNames.findIndex(name=>new RegExp(`\\b${name}\\b`).test(input));
   if (day>=0) {
@@ -75,10 +87,62 @@ function dateFromMessage(value: string): string | null {
   return null;
 }
 
+const money=(cents:number)=>(cents/100).toLocaleString('es-CO',
+  {style:'currency',currency:'COP',maximumFractionDigits:0});
+const localTime=(value:Date)=>new Intl.DateTimeFormat('es-CO',
+  {timeZone:'America/Bogota',hour:'numeric',minute:'2-digit',hour12:true}).format(value);
+const localDateTime=(value:Date)=>value.toLocaleString('es-CO',
+  {timeZone:'America/Bogota',dateStyle:'full',timeStyle:'short'});
+function desiredMinutes(value:string):number|null{
+  const input=normalized(value);
+  const found=input.match(/(?:a las? |las? )(\d{1,2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?/)??
+    input.match(/^(\d{1,2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?$/);
+  if(!found) return null;
+  let hour=Number(found[1]),minute=Number(found[2]??0);
+  if(hour>23||minute>59) return null;
+  if(found[3]){if(hour>12||hour===0) return null;
+    if(found[3].startsWith('p')&&hour<12) hour+=12;
+    if(found[3].startsWith('a')&&hour===12) hour=0;
+  }
+  return hour*60+minute;
+}
+function slotMinutes(value:Date):number{
+  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Bogota',
+    hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(value);
+  return Number(parts.find(x=>x.type==='hour')?.value)*60+
+    Number(parts.find(x=>x.type==='minute')?.value);
+}
+const affirmative=(value:string)=>/^(si|si confirmo|confirmo|correcto|asi es)$/.test(
+  normalized(value).replace(/[,.!]/g,'').trim());
+type BookingItem={id:string;name:string;price_cents:string;duration_minutes:number;
+  is_test:boolean;home_eligible:boolean|null};
+async function bookingFacts(client:PoolClient,ids:string[],kind:'sede'|'domicilio',zoneId:string|null){
+  const rows=await client.query<BookingItem>(`SELECT s.id,s.name,(s.price_cop*100)::bigint::text AS price_cents,
+    s.duration_minutes,s.is_test,e.home_eligible FROM services s
+    LEFT JOIN v2_exams e ON e.service_id=s.id
+    WHERE s.id=ANY($1::uuid[]) AND s.active=true ORDER BY s.name`,[ids]);
+  if(!ids.length||rows.rows.length!==ids.length||rows.rows.some(row=>row.is_test))
+    throw new ApiError(409,'Uno de los servicios ya no está disponible para cotizar');
+  if(kind==='domicilio'&&rows.rows.some(row=>row.home_eligible!==true))
+    throw new ApiError(409,'Un examen requiere confirmar la toma a domicilio con Recepción');
+  const duration=rows.rows.reduce((sum,row)=>sum+Number(row.duration_minutes),0);
+  if(!Number.isSafeInteger(duration)||duration>480) throw new ApiError(409,
+    'La duración de los exámenes requiere coordinación de Recepción');
+  const fee=zoneId?await client.query<{fee_cents:string}>(
+    'SELECT fee_cents::text FROM v2_coverage_zones WHERE id=$1 AND active=true',[zoneId]):null;
+  if(kind==='domicilio'&&!fee?.rowCount) throw new ApiError(409,'La cobertura ya no está disponible');
+  const servicesTotal=rows.rows.reduce((sum,row)=>sum+Number(row.price_cents),0);
+  const travelFee=kind==='domicilio'?Number(fee!.rows[0]!.fee_cents):0;
+  if(!Number.isSafeInteger(servicesTotal+travelFee)) throw new ApiError(500,'Importe fuera de rango');
+  return {items:rows.rows,duration,servicesTotal,travelFee,total:servicesTotal+travelFee};
+}
+
 type State = {current_intent:string|null;conversation_stage:string;appointment_id:string|null;
   requested_date:string|Date|null;pending_intents:string[];state_version:string;
   selected_services:string[];selected_modality:'sede'|'domicilio'|null;selected_location:string|null;
-  pending_confirmation:Record<string,unknown>|null;quote_id:string|null;last_topic:Topic|null};
+  selected_coverage_zone_id:string|null;selected_address:string|null;
+  selected_patient_name:string|null;pending_confirmation:Record<string,unknown>|null;
+  quote_id:string|null;last_topic:Topic|null};
 type Topic={kind:'catalog'|'appointment'|'location'|'results'|'faq';label:string;
   serviceIds?:string[];references?:Array<{name:string;documentId:string;kind:'exam'|'service'}>;
   appointmentId?:string};
@@ -118,8 +182,10 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
            AND processing_locked_until>now() FOR UPDATE`,[id,token]);
       if (!message.rowCount) throw new ApiError(409,'Mensaje ya procesado o reclamo vencido');
       const current=message.rows[0]!;
-      const conversation=await client.query<{contact_id:string;mode:string;phone_e164:string}>(
-        `SELECT v.contact_id,v.mode,c.phone_e164 FROM conversations v JOIN contacts c ON c.id=v.contact_id
+      const conversation=await client.query<{contact_id:string;mode:string;phone_e164:string;
+        full_name:string;booking_name_confirmed_at:Date|null}>(
+        `SELECT v.contact_id,v.mode,c.phone_e164,c.full_name,c.booking_name_confirmed_at
+         FROM conversations v JOIN contacts c ON c.id=v.contact_id
          WHERE v.id=$1 FOR UPDATE OF v`,[current.conversation_id]);
       const person=conversation.rows[0]!;
       if (person.mode==='human') {
@@ -132,7 +198,8 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         VALUES($1,$2) ON CONFLICT(conversation_id) DO NOTHING`,[current.conversation_id,person.contact_id]);
       const state=(await client.query<State>(`SELECT current_intent,conversation_stage,appointment_id,
         requested_date,pending_intents,state_version,selected_services,selected_modality,
-        selected_location,pending_confirmation,quote_id,last_topic
+        selected_location,selected_coverage_zone_id,selected_address,selected_patient_name,
+        pending_confirmation,quote_id,last_topic
         FROM conversation_state WHERE conversation_id=$1 FOR UPDATE`,
         [current.conversation_id])).rows[0]!;
       const input=normalized(current.body);
@@ -145,9 +212,19 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       if (['greeting','emergency','human_handoff','appointment_reschedule','appointment_cancel',
         'onsite_booking','home_booking','exam_search'].includes(direct[0]!)&&!resetTopic)
         intents=direct;
+      if(['onsite_booking','home_booking'].includes(state.current_intent??'')&&
+          /\b(resultados?|entrega)\b/.test(input)&&/\b(cuanto|demor\w*|tard\w*|tiempo)\b/.test(input))
+        intents=['results_query'];
       const code=input.match(/^([0-9]{6})(?:\s+(.+))?$/);
       if (code) intents=['appointment_query'];
-      const resultReply=/^(si|sí|enviar|envialos|enviamelos|quiero mis resultados|recibir resultados)$/.test(input);
+      const explicitResultReply=/^(quiero mis resultados|recibir resultados|enviamelos|envialos)$/.test(input);
+      const resultReply=explicitResultReply||(/^(si|enviar)$/.test(input)&&
+        !['confirm_booking','collect_name','collect_address','select_time',
+          'cancel_confirmation'].includes(state.conversation_stage));
+      const readyNotice=resultReply&&process.env.SAINSA_V2_RESULTS_ENABLED==='true'&&
+        process.env.SAINSA_RESULT_TEMPLATE?await client.query(`SELECT 1 FROM result_notices
+          WHERE contact_id=$1 AND consumer_version=2 AND state='notified'
+          AND notified_at>now()-interval '7 days' LIMIT 1`,[person.contact_id]):null;
       if(intents[0]==='unknown'&&!resetTopic&&
           searchCatalogReferences(current.body,await catalogReferences(client),1).length)
         intents=['exam_search'];
@@ -157,17 +234,30 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
           dateFromMessage(current.body)) intents=['appointment_reschedule'];
       const suspendedBooking=state.pending_intents.find(intent=>
         intent==='onsite_booking'||intent==='home_booking') as Intent|undefined;
-      if(intents[0]==='unknown'&&suspendedBooking&&dateFromMessage(current.body))
+      if(intents[0]==='unknown'&&suspendedBooking)
         intents=[suspendedBooking];
       if (intents[0]==='unknown' && state.current_intent==='exam_search' &&
           dateFromMessage(current.body)) intents=['exam_search'];
       if (intents[0]==='unknown' && state.current_intent==='exam_search' &&
           /\b(agrega|agregale|anade|quitale|quita|elimina)\b/.test(input))
         intents=['exam_search'];
+      if(intents[0]==='unknown'&&state.current_intent==='exam_search'&&
+          state.selected_modality==='domicilio'&&state.selected_services.length>0&&
+          /,|\b(barrio|sector)\b/.test(input)) intents=['home_booking'];
+      if(state.conversation_stage==='offer_booking'&&state.selected_services.length>0){
+        if(/\b(domicilio|casa)\b/.test(input)) intents=['home_booking'];
+        else if(/\b(sede|presencial)\b/.test(input)) intents=['onsite_booking'];
+        else if(affirmative(current.body)&&state.selected_modality)
+          intents=[state.selected_modality==='domicilio'?'home_booking':'onsite_booking'];
+      }
       if (intents[0]==='unknown'&&topic&&followup(current.body))
         intents=[topic.kind==='catalog'?'exam_search':topic.kind==='location'||topic.kind==='faq'
           ?'faq':topic.kind==='results'?'results_query':'appointment_query'];
       if (intents[0]==='unknown' && ['onsite_booking','home_booking'].includes(state.current_intent??''))
+        intents=[state.current_intent as Intent];
+      if(['select_time','collect_name','collect_address','confirm_booking'].includes(state.conversation_stage)&&
+          ['unknown','greeting'].includes(intents[0]!)&&
+          ['onsite_booking','home_booking'].includes(state.current_intent??''))
         intents=[state.current_intent as Intent];
       if (['onsite_booking','home_booking'].includes(state.current_intent??'') &&
           ['exam_search','faq'].includes(intents[0]!) && !/\b(precio|cuanto cuesta|horario|preparacion)\b/.test(input))
@@ -176,8 +266,8 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       let nextIntent:Intent=intents[0]!;
       const pausedBooking=(state.current_intent==='onsite_booking'||
         state.current_intent==='home_booking')&&
-        ['exam_search','faq'].includes(nextIntent)&&
-        /\b(precio|cuanto cuesta|horario|preparacion)\b/.test(input);
+        ['exam_search','faq','results_query'].includes(nextIntent)&&
+        /\b(precio|cuanto cuesta|horario|preparacion|resultados?|demor\w*|entrega)\b/.test(input);
       let stage='idle';
       let appointmentId=state.appointment_id;
       let requestedDate: string|null=null;
@@ -187,12 +277,21 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
           !suspendedBooking) selectedServices=[];
       let selectedModality=state.selected_modality;
       let selectedLocation=state.selected_location;
+      let selectedCoverageZoneId=state.selected_coverage_zone_id;
+      let selectedAddress=state.selected_address;
+      let selectedPatientName=state.selected_patient_name??
+        (person.booking_name_confirmed_at?person.full_name:null);
       let pendingConfirmation=state.pending_confirmation;
       let quoteId=state.quote_id;
+      if(resetTopic){selectedServices=[];selectedModality=null;selectedLocation=null;
+        selectedCoverageZoneId=null;selectedAddress=null;
+        pendingConfirmation=null;quoteId=null;}
       let catalogCandidates:Array<{id:string;name:string}>=[];
       let referenceMatches:ReturnType<typeof searchCatalogReferences>=[];
       if (/\bdomicilio|en mi casa|a mi casa\b/.test(input)) selectedModality='domicilio';
       else if (/\bsede|presencial\b/.test(input)) selectedModality='sede';
+      if(selectedModality!==state.selected_modality){selectedCoverageZoneId=null;
+        selectedAddress=null;pendingConfirmation=null;}
       if (intents.some(intent=>['exam_search','onsite_booking','home_booking'].includes(intent))) {
         const matchedService=await client.query<{id:string;name:string}>(
           `SELECT DISTINCT s.id,s.name FROM services s
@@ -236,10 +335,16 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
               ? [...new Set([...selectedServices,...ids])]:ids;
         }
       }
+      if(selectedServices.length>1){
+        const included=await client.query<{exam_id:string}>(
+          `SELECT DISTINCT exam_id::text FROM v2_package_components
+           WHERE package_id=ANY($1::uuid[]) AND exam_id=ANY($1::uuid[])`,[selectedServices]);
+        const covered=new Set(included.rows.map(row=>row.exam_id));
+        selectedServices=selectedServices.filter(value=>!covered.has(value));
+      }
       if (nextIntent==='emergency') {
         response='Si se trata de una urgencia médica, comunícate de inmediato con la línea de emergencias o acude al servicio de urgencias más cercano.';
-      } else if (resultReply && process.env.SAINSA_V2_RESULTS_ENABLED==='true'&&
-          process.env.SAINSA_RESULT_TEMPLATE) {
+      } else if (resultReply && readyNotice?.rowCount) {
         const notice=await client.query<{id:string}>(`SELECT n.id FROM result_notices n
           JOIN contacts c ON c.id=n.contact_id WHERE c.id=$1 AND n.consumer_version=2
           AND n.state='notified' AND n.notified_at>now()-interval '7 days'
@@ -284,6 +389,10 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         pendingConfirmation=null;
         appointmentId=null;
         nextIntent='appointment_cancel';
+      } else if(state.conversation_stage==='offer_booking'&&affirmative(current.body)&&
+          !selectedModality&&selectedServices.length){
+        stage='offer_booking';
+        response='¡Con gusto! ¿Prefieres venir a nuestra sede o que vayamos a tu domicilio?';
       } else if (nextIntent==='human_handoff') {
         await client.query(`UPDATE conversations SET mode='human',assigned_to=NULL,updated_at=now() WHERE id=$1`,
           [current.conversation_id]);
@@ -353,9 +462,11 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       } else if (['appointment_query','appointment_reschedule','appointment_cancel'].includes(nextIntent)) {
         const bookings=await client.query<{id:string;kind:string;starts_at:Date;name:string|null;
           service_id:string|null;location_id:string|null;appointment_version:string;
-          v2_home_visit_id:string|null}>(
+          v2_home_visit_id:string|null;duration_minutes:number;item_count:number}>(
           `SELECT a.id,a.kind,a.starts_at,a.service_id,a.location_id,a.v2_home_visit_id,
-            a.updated_at::text AS appointment_version,s.name
+            a.updated_at::text AS appointment_version,s.name,
+            EXTRACT(EPOCH FROM (a.ends_at-a.starts_at))/60 AS duration_minutes,
+            (SELECT count(*)::int FROM v2_appointment_items i WHERE i.appointment_id=a.id) AS item_count
            FROM appointments a LEFT JOIN services s ON s.id=a.service_id
            WHERE a.contact_id=$1 AND a.status='confirmed' AND a.starts_at>now()
            ORDER BY a.starts_at LIMIT 10`,[person.contact_id]);
@@ -389,7 +500,9 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
             stage=requestedDate?'reschedule_offer':'reschedule_date';
             if (requestedDate) {
               const available=await findAvailability({kind:target.kind,date:requestedDate,
-                serviceId:target.service_id??undefined,locationId:target.location_id??undefined});
+                serviceId:target.item_count>1?undefined:target.service_id??undefined,
+                locationId:target.location_id??undefined,
+                durationMinutes:Number(target.duration_minutes)});
               const slots=(available.items as Array<{rule_id:string;starts_at:Date}>).slice(0,5);
               const lines:string[]=[];
               for (const slot of slots) {
@@ -408,70 +521,228 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
           }
         }
       } else if (nextIntent==='results_query') {
-        response='Podemos consultar la disponibilidad de tus resultados. Si recibiste un aviso de resultados listos, responde a ese aviso para solicitar los PDF protegidos.';
+        if(/\b(cuanto|demor\w*|tard\w*|entrega|tiempo)\b/.test(input)&&selectedServices.length){
+          const times=await client.query<{name:string;delivery_hours:number|null}>(
+            `SELECT s.name,e.delivery_hours FROM services s LEFT JOIN v2_exams e
+             ON e.service_id=s.id WHERE s.id=ANY($1::uuid[]) AND s.active=true
+             ORDER BY s.name`,[selectedServices]);
+          response=times.rows.length===selectedServices.length&&
+            times.rows.every(row=>row.delivery_hours!==null)
+            ?`Los tiempos registrados son: ${times.rows.map(row=>
+              `${row.name}, ${row.delivery_hours} horas`).join('; ')}. ¿Seguimos con tu cita?`
+            :'Aún no tengo un tiempo de entrega confirmado para todos esos exámenes. Recepción puede verificarlo. ¿Seguimos con tu cita?';
+        }else response='Podemos consultar la disponibilidad de tus resultados. Si recibiste un aviso de resultados listos, responde a ese aviso para solicitar los PDF protegidos.';
       } else if (nextIntent==='onsite_booking'||nextIntent==='home_booking') {
+        try {
         const kind=nextIntent==='home_booking'?'domicilio':'sede';
         selectedModality=kind;
-        // PostgreSQL DATE arrives as a Date with the default pg parser. Keep the
-        // original calendar day when a later message supplies only the address.
         requestedDate=dateFromMessage(current.body)??(state.requested_date instanceof Date
           ?state.requested_date.toISOString().slice(0,10):state.requested_date);
-        let homeAddress:string|null=null;
-        let coverageZoneId:string|null=null;
-        if (!selectedServices.length) {
-          stage='select_service';response='¿Qué examen o paquete necesitas para la cita?';
-        } else if (!requestedDate) {
-          stage='booking_date';response='¿Para qué fecha deseas la cita?';
-        } else {
-          if (kind==='sede'&&!selectedLocation) {
-            const locations=await client.query<{id:string;name:string}>(
-              `SELECT id,name FROM locations WHERE active=true ORDER BY name LIMIT 10`);
-            if(locations.rowCount===1) selectedLocation=locations.rows[0]!.id;
-            else {
-              const choice=locations.rows.find(x=>input.includes(normalized(x.name)));
-              if(choice) selectedLocation=choice.id;
-              else {stage='select_location';response=`¿En qué sede deseas la cita? ${locations.rows.map(x=>x.name).join(', ')}.`;}
-            }
+        const savedDate=state.requested_date instanceof Date
+          ?state.requested_date.toISOString().slice(0,10):state.requested_date;
+        const newDate=Boolean(dateFromMessage(current.body)&&dateFromMessage(current.body)!==savedDate);
+        if(newDate){pendingConfirmation=null;selectedAddress=null;}
+        if(kind==='domicilio'&&!selectedCoverageZoneId){
+          const parts=current.body.split(',').map(part=>part.trim());
+          const zones=await client.query<{id:string;municipality:string;neighborhood:string}>(
+            'SELECT id,municipality,neighborhood FROM v2_coverage_zones WHERE active=true LIMIT 500');
+          const matching=zones.rows.filter(zone=>input.includes(normalized(zone.municipality))&&
+            input.includes(normalized(zone.neighborhood).replace(/^(barrio|sector)\s+/,'')));
+          if(matching.length===1){selectedCoverageZoneId=matching[0]!.id;
+              if(parts.length>=3) selectedAddress=parts.slice(2).join(', ');}
+          else if(parts.length>=2) response='Gracias. No encuentro cobertura confirmada para ese sector. ¿Prefieres atención en sede o que te comunique con Recepción?';
           }
-          if(kind==='domicilio') {
-            const parts=current.body.split(',').map(part=>part.trim());
-            if(parts.length>=3){
-              const coverage=await client.query<{id:string}>(`SELECT z.id FROM v2_coverage_zones z
-                JOIN v2_exams e ON e.service_id=$3 AND e.home_eligible=true
-                WHERE lower(z.municipality)=lower($1) AND lower(z.neighborhood)=lower($2)
-                  AND z.active=true`,[parts[0],parts[1],selectedServices[0]]);
-              if(coverage.rowCount){coverageZoneId=coverage.rows[0]!.id;homeAddress=parts.slice(2).join(', ');}
-              else response='Esa zona o examen no está habilitado para domicilio. Podemos buscar atención en sede.';
-            } else {stage='coverage_address';
-              response='Para validar cobertura, indícame municipio, barrio y dirección separados por comas. La cita no se confirma hasta verificar la zona y el cupo.';}
-          }
-          if(!response) {
-            const available=await findAvailability({kind,date:requestedDate,
-              serviceId:selectedServices[0],locationId:selectedLocation??undefined});
-            const slots=(available.items as Array<{rule_id:string;starts_at:Date}>).slice(0,5);
-            const lines:string[]=[];
-            for(const slot of slots){
-              let offerCode='';
-              for(let retry=0;retry<5;retry++){
-                offerCode=String(randomInt(100000,1000000));
-                try {
-                  await client.query('SAVEPOINT v2_offer_code');
-                  await client.query(`INSERT INTO appointment_offers(code,contact_id,conversation_id,
-                    service_id,rule_id,starts_at,address,coverage_zone_id,consumer_version)
-                    VALUES($1,$2,$3,$4,$5,$6,$7,$8,2)`,
-                    [offerCode,person.contact_id,current.conversation_id,selectedServices[0],
-                    slot.rule_id,slot.starts_at,homeAddress,coverageZoneId]);
-                  await client.query('RELEASE SAVEPOINT v2_offer_code');break;
-                } catch(error){
-                  await client.query('ROLLBACK TO SAVEPOINT v2_offer_code');
-                  if((error as {code?:string}).code!=='23505'||retry===4) throw error;
-                }
+        if(!response&&state.conversation_stage==='collect_name'&&!selectedPatientName){
+          const name=current.body.trim();
+          if(/^[\p{L}][\p{L}\s.'-]{3,119}$/u.test(name)&&name.split(/\s+/).length>=2){
+            selectedPatientName=name;stage='collect_address';
+            await client.query(`UPDATE contacts SET full_name=$2,
+              booking_name_confirmed_at=now(),updated_at=now() WHERE id=$1`,
+              [person.contact_id,name]);
+          } else response='Para registrar correctamente la cita, ¿me compartes el nombre y apellido del paciente?';
+        }
+        if(!response&&state.conversation_stage==='collect_address'&&kind==='domicilio'&&
+            !selectedAddress&&selectedPatientName){
+          const address=current.body.trim();
+          if(address.length>=8&&address.length<=300) selectedAddress=address;
+          else response='¿Me indicas la dirección completa de la toma, con número y apartamento si aplica?';
+        }
+        if(!response&&state.conversation_stage==='confirm_booking'&&pendingConfirmation){
+          if(affirmative(current.body)){
+            const offerId=uuid(pendingConfirmation.offerId);
+            const offer=await client.query<{id:string;rule_id:string;starts_at:Date;
+              fulfilled_appointment_id:string|null}>(`SELECT id,rule_id,starts_at,fulfilled_appointment_id
+              FROM appointment_offers WHERE id=$1 AND conversation_id=$2 AND contact_id=$3
+              AND expires_at>now() FOR UPDATE`,[offerId,current.conversation_id,person.contact_id]);
+            if(!offer.rowCount||offer.rows[0]!.fulfilled_appointment_id){
+              response='Ese horario ya venció. Busquemos otro disponible.';stage='booking_date';
+              pendingConfirmation=null;
+            }else{
+              const facts=await bookingFacts(client,selectedServices,kind,selectedCoverageZoneId);
+              if(facts.total!==pendingConfirmation.totalCents||
+                  facts.duration!==pendingConfirmation.durationMinutes){
+                response=`El valor o la duración cambió antes de confirmar. El total vigente es ${money(facts.total)}. Te mostraré horarios actualizados.`;
+                stage='booking_date';pendingConfirmation=null;
+              }else{
+                const booked=await bookAppointment({contactId:person.contact_id,
+                  serviceId:selectedServices[0],ruleId:offer.rows[0]!.rule_id,
+                  startsAt:offer.rows[0]!.starts_at.toISOString(),address:selectedAddress,
+                  durationMinutes:facts.duration},null,client,2);
+                for(const item of facts.items) await client.query(`INSERT INTO v2_appointment_items
+                  (appointment_id,service_id,unit_price_cents) VALUES($1,$2,$3)`,
+                  [booked.id,item.id,item.price_cents]);
+                await client.query(`UPDATE appointments SET v2_coverage_zone_id=$2,
+                  v2_quote_id=$3 WHERE id=$1`,[booked.id,selectedCoverageZoneId,quoteId]);
+                await client.query(`UPDATE contacts SET full_name=$2,
+                  booking_name_confirmed_at=now(),updated_at=now() WHERE id=$1`,
+                  [person.contact_id,selectedPatientName]);
+                await client.query(`UPDATE appointment_offers SET redeemed_at=now(),
+                  fulfilled_appointment_id=$2 WHERE id=$1`,[offerId,booked.id]);
+                await client.query(`UPDATE appointment_offers SET expires_at=now() WHERE
+                  conversation_id=$1 AND id<>$2 AND redeemed_at IS NULL`,[current.conversation_id,offerId]);
+                if(quoteId) await client.query(`UPDATE v2_quotes SET status='accepted',
+                  updated_at=now() WHERE id=$1`,[quoteId]);
+                appointmentId=booked.id;stage='idle';pendingConfirmation=null;
+                response=`¡Listo, ${selectedPatientName!.split(' ')[0]}! Tu cita de ${facts.items.map(x=>x.name).join(' y ')} quedó confirmada para ${localDateTime(offer.rows[0]!.starts_at)}. Total: ${money(facts.total)}. Por este chat puedes consultarla o pedir un cambio. ¡Gracias por confiar en SAINSA IPS!`;
               }
-              lines.push(`${new Date(slot.starts_at).toLocaleString('es-CO',{timeZone:'America/Bogota',dateStyle:'short',timeStyle:'short'})}: ${offerCode}`);
             }
-            stage=lines.length?'booking_offer':'booking_date';
-            response=lines.length?`Cupos disponibles:\n${lines.join('\n')}\nResponde con el código de 6 dígitos para confirmar.`:
-              'No hay cupos para esa fecha. Indícame otra fecha.';
+          }else if(/^(no|cambiar|otra hora|otra fecha)/.test(input)){
+            pendingConfirmation=null;stage='booking_date';
+            response='Claro, ajustemos la cita. ¿Qué fecha u horario prefieres?';
+          }else{
+            stage='confirm_booking';response='¿Confirmas los datos de la cita? Responde «sí, confirmo» o dime qué deseas cambiar.';
+          }
+        }
+        if(!response&&state.conversation_stage==='select_time'&&!newDate){
+          const offers=await client.query<{id:string;starts_at:Date}>(`SELECT id,starts_at
+            FROM appointment_offers WHERE conversation_id=$1 AND contact_id=$2
+            AND consumer_version=2 AND expires_at>now() AND redeemed_at IS NULL
+            ORDER BY starts_at LIMIT 5`,[current.conversation_id,person.contact_id]);
+          const ordinal=/^[1-5]$/.test(input)?Number(input)-1:-1;
+          const minutes=desiredMinutes(current.body);
+          const chosen=ordinal>=0?offers.rows[ordinal]:offers.rows.find(row=>
+            minutes!==null&&slotMinutes(row.starts_at)===minutes);
+          if(!chosen){
+            stage='select_time';response='No identifiqué ese horario entre los disponibles. Puedes responder con la hora o con el número de la opción que prefieres.';
+          }else{
+            pendingConfirmation={offerId:chosen.id};
+            stage=selectedPatientName?'collect_address':'collect_name';
+            if(!selectedPatientName) response=`Perfecto, ${localTime(chosen.starts_at)}. ¿Me confirmas el nombre completo del paciente?`;
+          }
+        }
+        if(!response&&selectedServices.length&&requestedDate&&
+            pendingConfirmation?.offerId&&selectedPatientName&&
+            (kind==='sede'||selectedAddress)){
+          const facts=await bookingFacts(client,selectedServices,kind,selectedCoverageZoneId);
+          const offer=await client.query<{starts_at:Date}>(`SELECT starts_at FROM appointment_offers
+            WHERE id=$1 AND expires_at>now()`,[pendingConfirmation.offerId]);
+          if(!offer.rowCount){stage='booking_date';pendingConfirmation=null;
+            response='Ese horario venció. Busquemos uno nuevo.';}
+          else{
+            const created=await client.query<{id:string}>(`INSERT INTO v2_quotes
+              (contact_id,conversation_id,modality,coverage_zone_id,home_address)
+              VALUES($1,$2,$3,$4,$5) RETURNING id`,[person.contact_id,
+              current.conversation_id,kind,selectedCoverageZoneId,selectedAddress]);
+            quoteId=created.rows[0]!.id;
+            for(const item of facts.items) await client.query(`INSERT INTO v2_quote_items
+              (quote_id,service_id,unit_price_cents) VALUES($1,$2,$3)`,
+              [quoteId,item.id,item.price_cents]);
+            pendingConfirmation={...pendingConfirmation,totalCents:facts.total,
+              durationMinutes:facts.duration};
+            stage='confirm_booking';
+            response=`Antes de confirmar, revisa tu cita:\nPaciente: ${selectedPatientName}\nExámenes: ${facts.items.map(x=>x.name).join(', ')}\nModalidad: ${kind==='sede'?'en sede':'a domicilio'}\nFecha y hora: ${localDateTime(offer.rows[0]!.starts_at)}`+
+              (kind==='domicilio'?`\nDirección: ${selectedAddress}\nDesplazamiento: ${money(facts.travelFee)}`:'')+
+              `\nTotal: ${money(facts.total)}\n¿Confirmas la cita?`;
+          }
+        }
+        if(!response&&pendingConfirmation?.offerId&&selectedPatientName&&kind==='domicilio'&&!selectedAddress){
+          stage='collect_address';response='Gracias. ¿Cuál es la dirección completa donde tomaremos la muestra?';
+        }
+        if(!response&&!selectedServices.length){
+          stage='select_service';response='¡Claro! ¿Qué examen o paquete te gustaría agendar?';
+        }else if(!response&&kind==='domicilio'&&!selectedCoverageZoneId){
+          stage='coverage_zone';response='Con gusto vamos a tu domicilio. ¿En qué municipio y barrio te encuentras? Así verifico cobertura y el valor total.';
+        }else if(!response&&!requestedDate){
+          stage='booking_date';
+          if(kind==='domicilio'){
+            const facts=await bookingFacts(client,selectedServices,kind,selectedCoverageZoneId);
+            response=`Sí, tenemos cobertura. ${facts.items.map(x=>x.name).join(', ')}: ${money(facts.servicesTotal)}. Desplazamiento: ${money(facts.travelFee)}. Total: ${money(facts.total)}. ¿Qué fecha te gustaría para la cita?`;
+          }else response='¿Qué fecha te gustaría para la cita? Si prefieres, también puedo buscar para mañana.';
+        }else if(!response){
+          if(kind==='sede'&&!selectedLocation){
+            const locations=await client.query<{id:string;name:string}>(
+              'SELECT id,name FROM locations WHERE active=true ORDER BY name LIMIT 10');
+            if(locations.rowCount===1) selectedLocation=locations.rows[0]!.id;
+            else {const choice=locations.rows.find(x=>input.includes(normalized(x.name)));
+              if(choice) selectedLocation=choice.id;
+              else{stage='select_location';response=`¿En cuál sede prefieres la cita? ${locations.rows.map(x=>x.name).join(', ')}.`;}}
+          }
+          if(!response){
+            const facts=await bookingFacts(client,selectedServices,kind,selectedCoverageZoneId);
+            const available=await findAvailability({kind,date:requestedDate!,
+              serviceId:selectedServices.length===1?selectedServices[0]:undefined,
+              locationId:selectedLocation??undefined,
+              durationMinutes:facts.duration});
+            const requestedTime=desiredMinutes(current.body);
+            const slots=(available.items as Array<{rule_id:string;starts_at:Date}>).slice(0,5);
+            await client.query(`UPDATE appointment_offers SET expires_at=now() WHERE conversation_id=$1
+              AND consumer_version=2 AND redeemed_at IS NULL`,[current.conversation_id]);
+            const offers:Array<{id:string;starts_at:Date}>=[];
+            for(const slot of slots){
+              for(let retry=0;retry<5;retry++){
+                const code=String(randomInt(100000,1000000));
+                try{
+                  await client.query('SAVEPOINT guided_offer');
+                  const inserted=await client.query<{id:string}>(`INSERT INTO appointment_offers
+                    (code,contact_id,conversation_id,service_id,rule_id,starts_at,address,
+                    coverage_zone_id,consumer_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,2)
+                    RETURNING id`,[code,person.contact_id,current.conversation_id,
+                    selectedServices[0],slot.rule_id,slot.starts_at,selectedAddress,
+                    selectedCoverageZoneId]);
+                  await client.query('RELEASE SAVEPOINT guided_offer');
+                  offers.push({id:inserted.rows[0]!.id,starts_at:slot.starts_at});break;
+                }catch(error){await client.query('ROLLBACK TO SAVEPOINT guided_offer');
+                  if((error as {code?:string}).code!=='23505'||retry===4) throw error;}
+              }
+            }
+            if(!offers.length){
+              if(selectedServices.length>1){
+                stage='shared_duration_handoff';nextIntent='human_handoff';
+                response='No encontré un cupo que alcance para todos esos exámenes. Te comunico con Recepción para organizar la cita completa.';
+                await client.query(`UPDATE conversations SET mode='human',assigned_to=NULL,
+                  updated_at=now() WHERE id=$1`,[current.conversation_id]);
+                await client.query(`INSERT INTO integration_outbox(kind,dedupe_key,payload,
+                  consumer_version,priority) VALUES('staff.notification',$1,$2,2,20)
+                  ON CONFLICT(dedupe_key) DO NOTHING`,[`v2-duration:${id}`,
+                  JSON.stringify({conversationId:current.conversation_id,reason:'composite_duration'})]);
+              }else{stage='booking_date';
+                response='No encontré cupos para ese día. ¿Probamos otra fecha?';}
+            }
+            else{
+              const exact=offers.find(row=>requestedTime!==null&&slotMinutes(row.starts_at)===requestedTime);
+              if(exact){pendingConfirmation={offerId:exact.id};stage='collect_name';
+                response=`Sí, tenemos ${localTime(exact.starts_at)}. ¿Me confirmas el nombre completo del paciente?`;}
+              else{stage='select_time';
+                response=`Tengo estos horarios para ${requestedDate}:\n${offers.map((row,index)=>`${index+1}. ${localTime(row.starts_at)}`).join('\n')}\n¿Cuál te queda mejor?`;
+                if(requestedTime!==null) response=`No encontré las ${current.body.trim()} entre los cupos disponibles. `+response;}
+            }
+          }
+        }
+        } catch(error){
+          if(!(error instanceof ApiError)||error.statusCode!==409) throw error;
+          pendingConfirmation=null;
+          if(/cupo|horario/.test(error.message)){
+            stage='booking_date';
+            response='Ese horario dejó de estar disponible. ¿Qué otra fecha u hora te gustaría?';
+          }else{
+            stage='booking_handoff';nextIntent='human_handoff';
+            response=`${error.message}. Te comunico con Recepción para resolverlo y ayudarte a agendar.`;
+            await client.query(`UPDATE conversations SET mode='human',assigned_to=NULL,
+              updated_at=now() WHERE id=$1`,[current.conversation_id]);
+            await client.query(`INSERT INTO integration_outbox(kind,dedupe_key,payload,
+              consumer_version,priority) VALUES('staff.notification',$1,$2,2,20)
+              ON CONFLICT(dedupe_key) DO NOTHING`,[`v2-booking-review:${id}`,
+              JSON.stringify({conversationId:current.conversation_id,reason:'booking_validation'})]);
           }
         }
       } else if (nextIntent==='exam_search') {
@@ -481,15 +752,15 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
           response=names.length>1
             ? /\b(hacen|ofrecen|realizan)\b/.test(input)&&
                 !/\b(precio|costo|tarifa|cuanto)\b/.test(input)
-              ? `Sí, el catálogo publicado incluye: ${names.join('; ')}. Recepción puede confirmar la disponibilidad actual de cada opción.`
-              : `Encontré estas referencias en el catálogo publicado: ${names.join('; ')}. ¿Cuál necesitas? La tarifa y disponibilidad deben confirmarse con Recepción.`
+              ? `Sí, contamos con estas opciones en el catálogo: ${names.join('; ')}. ¿Cuál te interesa? Así podemos ayudarte a agendarla.`
+              : `Encontré estas opciones: ${names.join('; ')}. ¿Cuál necesitas? Recepción puede confirmar la tarifa y ayudarte a agendar.`
             : /\bdomicilio\b/.test(input)
-              ? `${names[0]} figura en el catálogo publicado. Recepción debe confirmar si está disponible a domicilio.`
+              ? `Sí, ofrecemos ${names[0]}. Recepción puede confirmar la toma a domicilio, el valor y ayudarte a reservar.`
               : /\bpreparacion\b/.test(input)
                 ? `${names[0]} figura en el catálogo publicado. No tengo una preparación aprobada para indicarte; Recepción puede confirmarla.`
                 : /\b(hacen|ofrecen|realizan)\b/.test(input)
-                  ? `${names[0]} figura en el catálogo publicado. Recepción puede confirmar su disponibilidad actual y tarifa.`
-                  : `Encontré ${names[0]} en el catálogo publicado. Su tarifa está pendiente de confirmación por Recepción.`;
+                  ? `Sí, ofrecemos ${names[0]}. Recepción puede confirmar su tarifa y ayudarte a agendar. ¿Quieres que te comunique?`
+                  : `Encontré ${names[0]}. Su tarifa aún no está cargada; Recepción puede confirmarla y ayudarte a agendar. ¿Quieres que te comunique?`;
           stage=names.length>1?'select_service':'idle';
           selectedServices=[];
           topic={kind:'catalog',label:/hemogramas?/.test(input)?'tu consulta sobre el hemograma':
@@ -518,20 +789,23 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
           topic={kind:'catalog',label:`tu consulta sobre ${catalogCandidates.length===1
             ?catalogCandidates[0]!.name:'exámenes'}`,
             serviceIds:selectedServices.slice(0,20)};
-          const services=await client.query<{id:string;name:string;price_cents:string;is_test:boolean}>(
-            `SELECT id,name,(price_cop*100)::bigint::text AS price_cents,is_test FROM services
-             WHERE id=ANY($1::uuid[]) AND active=true ORDER BY name`,[selectedServices]);
+          const services=await client.query<{id:string;name:string;price_cents:string;
+            is_test:boolean;preparation:string;preparation_approved:boolean}>(
+            `SELECT s.id,s.name,(s.price_cop*100)::bigint::text AS price_cents,
+              s.is_test,s.preparation,COALESCE(e.preparation_approved,false) AS preparation_approved
+             FROM services s LEFT JOIN v2_exams e ON e.service_id=s.id
+             WHERE s.id=ANY($1::uuid[]) AND s.active=true ORDER BY s.name`,[selectedServices]);
           if (services.rows.length!==selectedServices.length) {
             response='Uno de los exámenes ya no está disponible. Indícame cuáles deseas cotizar.';
           } else if (services.rows.some(row=>row.is_test)) {
             const names=services.rows.map(row=>row.name).join(', ');
             response=/\bdomicilio\b/.test(input)
-              ? `${names} figura en el catálogo. Recepción debe confirmar si está disponible a domicilio.`
+                  ? `${names} figura en el catálogo. Recepción puede confirmar la toma a domicilio y ayudarte a agendar.`
               : /\bpreparacion\b/.test(input)
                 ? `${names} figura en el catálogo. No tengo una preparación aprobada para indicarte; Recepción puede confirmarla.`
                 : /\b(hacen|ofrecen|realizan)\b/.test(input)
-                  ? `${names} figura en el catálogo. Recepción puede confirmar su disponibilidad actual y tarifa.`
-                  : `Encontré ${names}. La tarifa está pendiente de confirmación; Recepción puede indicarte el valor vigente.`;
+                  ? `Sí, ofrecemos ${names}. Recepción puede confirmar la tarifa y ayudarte a agendar. ¿Quieres que te comunique?`
+                  : `Encontré ${names}. La tarifa aún no está cargada; Recepción puede confirmarla y ayudarte a agendar. ¿Quieres que te comunique?`;
           } else {
             const existing=quoteId?await client.query(`SELECT id FROM v2_quotes WHERE id=$1
               AND contact_id=$2 AND status='draft' AND expires_at>now() FOR UPDATE`,
@@ -551,12 +825,13 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
             if(!Number.isSafeInteger(total)) throw new ApiError(500,'Importe fuera de rango');
             const money=(value:number)=>(value/100).toLocaleString('es-CO',
               {style:'currency',currency:'COP',minimumFractionDigits:0,maximumFractionDigits:2});
-            const selectedPackages=await client.query<{service_id:string}>(
-              'SELECT service_id FROM v2_packages WHERE service_id=ANY($1::uuid[])',
-              [selectedServices]);
-            const amountLabel=services.rows.length===1&&selectedPackages.rowCount===1
-              ?'Precio del paquete':selectedPackages.rowCount?'Total de la cotización':'Total individual';
-            response=`Cotización ${quoteId}: ${services.rows.map(row=>row.name).join(', ')}. ${amountLabel}: ${money(total)}.`;
+            const names=services.rows.map(row=>row.name).join(', ');
+            response=services.rows.length===1
+              ?`¡Claro! ${names} cuesta ${money(total)}.`
+              :`¡Claro! ${names} tienen un valor total de ${money(total)}.`;
+            if(services.rows.length===1&&services.rows[0]!.preparation_approved&&
+                services.rows[0]!.preparation?.trim())
+              response+=` Preparación indicada por SAINSA: ${services.rows[0]!.preparation.trim().slice(0,300)}`;
             const packages=await client.query<{id:string;name:string;price_cents:string;components:string[]}>(
               `SELECT p.service_id AS id,s.name,(s.price_cop*100)::bigint::text AS price_cents,
                 array_agg(c.exam_id::text) AS components FROM v2_packages p
@@ -572,9 +847,20 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
                 : ' para los mismos exámenes.');
             await client.query(`UPDATE v2_quotes SET modality=$2,version=version+1,
               updated_at=now() WHERE id=$1`,[quoteId,selectedModality??'sede']);
+            stage='offer_booking';
+            if(selectedModality==='domicilio'){
+              if(!selectedCoverageZoneId) response+=' Para calcular el desplazamiento y el total a domicilio, ¿en qué municipio y barrio te encuentras?';
+              else{
+                const fee=await client.query<{fee_cents:string}>(
+                  'SELECT fee_cents::text FROM v2_coverage_zones WHERE id=$1 AND active=true',
+                  [selectedCoverageZoneId]);
+                response+=fee.rowCount?` El desplazamiento cuesta ${money(Number(fee.rows[0]!.fee_cents))}; total ${money(total+Number(fee.rows[0]!.fee_cents))}. ¿Te gustaría agendar?`:
+                  ' Recepción puede confirmar la cobertura actual. ¿Quieres que te comunique?';
+              }
+            } else response+=' ¿Te gustaría que busquemos una cita en sede o a domicilio?';
           }
           if (requestedDate) {
-            stage='booking_date';
+            stage='offer_booking';
             response+=' Para reservar, confirma si deseas sede o domicilio.';
           }
         }
@@ -635,16 +921,18 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         conversation_stage=$4,appointment_id=$5,requested_date=$6,
         conversation_mode=$7,selected_services=$8,selected_modality=$9,selected_location=$10,
         pending_confirmation=$11,quote_id=$12,last_topic=$13,
+        selected_coverage_zone_id=$14,selected_address=$15,selected_patient_name=$16,
         last_topic_updated_at=CASE WHEN last_topic IS DISTINCT FROM $13::jsonb
           THEN now() ELSE last_topic_updated_at END,
         state_version=state_version+1,last_interaction=now(),updated_at=now()
         WHERE conversation_id=$1`,[current.conversation_id,nextIntent,
         pausedBooking?[state.current_intent]:
           ['exam_search','faq'].includes(nextIntent)&&suspendedBooking
-            ?[suspendedBooking]:intents.slice(1),stage,
-        appointmentId,requestedDate,nextIntent==='human_handoff'?'human':'bot',selectedServices,
+            ?[suspendedBooking]:intents.slice(1),pausedBooking?state.conversation_stage:stage,
+        appointmentId,pausedBooking?state.requested_date:requestedDate,
+        nextIntent==='human_handoff'?'human':'bot',selectedServices,
         selectedModality,selectedLocation,JSON.stringify(pendingConfirmation),quoteId,
-        JSON.stringify(topic)]);
+        JSON.stringify(topic),selectedCoverageZoneId,selectedAddress,selectedPatientName]);
       await client.query(`INSERT INTO integration_outbox(kind,dedupe_key,payload,consumer_version,priority)
         VALUES('whatsapp.assistant.reply',$1,$2,2,10) ON CONFLICT(dedupe_key) DO NOTHING`,
         [`v2-reply:${id}`,JSON.stringify({messageId:id,conversationId:current.conversation_id,

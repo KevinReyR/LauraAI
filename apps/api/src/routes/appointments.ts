@@ -10,9 +10,10 @@ export type Rule = {
 };
 type Booking = {
   contactId: string; serviceId?: string|null; ruleId: string; startsAt: string;
-  address?: string|null; notes?: string|null;
+  address?: string|null; notes?: string|null; durationMinutes?: number;
 };
-export type AvailabilityQuery = {kind?:string;date?:string;locationId?:string;serviceId?:string};
+export type AvailabilityQuery = {kind?:string;date?:string;locationId?:string;serviceId?:string;
+  durationMinutes?:number};
 
 export async function findAvailability(query: AvailabilityQuery) {
   const parsedDate = new Date(`${query.date}T12:00:00Z`);
@@ -20,12 +21,18 @@ export async function findAvailability(query: AvailabilityQuery) {
       Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0,10)!==query.date) {
     throw new ApiError(400, 'Tipo y fecha válidos requeridos');
   }
+  const duration=Number(query.durationMinutes??0);
+  if(!Number.isInteger(duration)||duration<0||duration>480)
+    throw new ApiError(400,'Duración inválida');
   const rows = await db.query(
     `SELECT r.id AS rule_id,r.kind,r.location_id,r.service_id,r.slot_minutes,r.capacity,slots.starts_at,
-     ((SELECT count(*)::int FROM appointments a WHERE a.rule_id=r.id AND a.starts_at=slots.starts_at
+     ((SELECT count(*)::int FROM appointments a WHERE a.rule_id=r.id
+       AND a.starts_at<slots.starts_at+make_interval(mins=>GREATEST($5,r.slot_minutes))
+       AND a.ends_at>slots.starts_at
        AND a.status='confirmed' AND a.v2_home_visit_id IS NULL)
       +(SELECT count(*)::int FROM v2_home_visits h WHERE h.rule_id=r.id
-       AND h.starts_at=slots.starts_at AND h.status='confirmed')) AS used
+       AND h.starts_at<slots.starts_at+make_interval(mins=>GREATEST($5,r.slot_minutes))
+       AND h.ends_at>slots.starts_at AND h.status='confirmed')) AS used
      FROM availability_rules r
      CROSS JOIN LATERAL generate_series(
        ($2::date+r.start_time) AT TIME ZONE 'America/Bogota',
@@ -35,9 +42,11 @@ export async function findAvailability(query: AvailabilityQuery) {
      WHERE r.active=true AND r.kind=$1 AND r.weekday=EXTRACT(DOW FROM $2::date)
        AND ($3::uuid IS NULL OR r.location_id=$3)
        AND (r.service_id IS NULL OR r.service_id=$4::uuid)
+       AND slots.starts_at+make_interval(mins=>GREATEST($5,r.slot_minutes))
+         <=(($2::date+r.end_time) AT TIME ZONE 'America/Bogota')
        AND slots.starts_at>now() ORDER BY slots.starts_at LIMIT 200`,
     [query.kind, query.date, query.locationId ? uuid(query.locationId) : null,
-     query.serviceId ? uuid(query.serviceId) : null]
+     query.serviceId ? uuid(query.serviceId) : null,duration]
   );
   return { items: rows.rows.filter(row => Number(row.used) < Number(row.capacity)) };
 }
@@ -61,7 +70,7 @@ function timeMinutes(value: string): number {
   return (hours || 0) * 60 + (minutes || 0);
 }
 
-export function validateSlot(rule: Rule, startsAt: string): Date {
+export function validateSlot(rule: Rule, startsAt: string, durationMinutes=rule.slot_minutes): Date {
   const date = new Date(startsAt);
   if (Number.isNaN(date.getTime()) || !/([zZ]|[+-]\d{2}:\d{2})$/.test(startsAt)) {
     throw new ApiError(400, 'El horario debe incluir zona horaria');
@@ -71,7 +80,8 @@ export function validateSlot(rule: Rule, startsAt: string): Date {
   const start = timeMinutes(rule.start_time);
   const end = timeMinutes(rule.end_time);
   if (local.weekday !== rule.weekday || local.minutes < start ||
-      local.minutes + rule.slot_minutes > end ||
+      !Number.isInteger(durationMinutes)||durationMinutes<rule.slot_minutes||durationMinutes>480||
+      local.minutes + durationMinutes > end ||
       (local.minutes - start) % rule.slot_minutes !== 0 ||
       date.getUTCSeconds() !== 0 || date.getUTCMilliseconds() !== 0) {
     throw new ApiError(400, 'Horario fuera de los cupos configurados');
@@ -101,7 +111,8 @@ export async function bookAppointment(input: Booking, actorId: string|null, tran
     );
     const rule = found.rows[0];
     if (!rule) throw new ApiError(404, 'Cupo no encontrado');
-    const start = validateSlot(rule, input.startsAt);
+    const duration=Math.max(input.durationMinutes??rule.slot_minutes,rule.slot_minutes);
+    const start = validateSlot(rule, input.startsAt,duration);
     if (rule.service_id && rule.service_id !== serviceId) throw new ApiError(409, 'El cupo corresponde a otro servicio');
     if (rule.kind === 'domicilio' && !input.address?.trim()) throw new ApiError(400, 'Se requiere dirección de domicilio');
     const contact = await client.query('SELECT id FROM contacts WHERE id=$1', [contactId]);
@@ -109,19 +120,19 @@ export async function bookAppointment(input: Booking, actorId: string|null, tran
     if (serviceId) {
       const service = await client.query('SELECT duration_minutes FROM services WHERE id=$1 AND active=true', [serviceId]);
       if (!service.rowCount) throw new ApiError(404, 'Servicio no encontrado');
-      if (Number(service.rows[0].duration_minutes) > rule.slot_minutes) {
+      if (Number(service.rows[0].duration_minutes) > duration) {
         throw new ApiError(409, 'El servicio requiere un cupo más largo');
       }
     }
     const occupied = await client.query<{count:string}>(
-      `SELECT ((SELECT count(*) FROM appointments WHERE rule_id=$1 AND starts_at=$2
+      `SELECT ((SELECT count(*) FROM appointments WHERE rule_id=$1 AND starts_at<$3 AND ends_at>$2
         AND status='confirmed' AND v2_home_visit_id IS NULL)
-        +(SELECT count(*) FROM v2_home_visits WHERE rule_id=$1 AND starts_at=$2
-        AND status='confirmed'))::text AS count`,
-      [ruleId, start]
+        +(SELECT count(*) FROM v2_home_visits WHERE rule_id=$1 AND starts_at<$3
+        AND ends_at>$2 AND status='confirmed'))::text AS count`,
+      [ruleId, start,new Date(start.getTime()+duration*60_000)]
     );
     if (Number(occupied.rows[0]!.count) >= rule.capacity) throw new ApiError(409, 'El cupo ya está lleno');
-    const end = new Date(start.getTime() + rule.slot_minutes * 60_000);
+    const end = new Date(start.getTime() + duration * 60_000);
     const inserted = await client.query<{id:string}>(
       `INSERT INTO appointments (contact_id,service_id,kind,location_id,rule_id,starts_at,ends_at,address,notes,consumer_version)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
@@ -171,24 +182,28 @@ export async function rescheduleAppointment(id: string, ruleId: string, startsAt
   try {
     if (ownsTransaction) await client.query('BEGIN');
     const original = await client.query<{kind:string;service_id:string|null;address:string|null;
-      consumer_version:number}>(
-      "SELECT kind,service_id,address,consumer_version FROM appointments WHERE id=$1 AND status='confirmed' AND v2_home_visit_id IS NULL FOR UPDATE", [id]
+      consumer_version:number;duration_minutes:number}>(
+      `SELECT kind,service_id,address,consumer_version,
+        EXTRACT(EPOCH FROM (ends_at-starts_at))/60 AS duration_minutes
+       FROM appointments WHERE id=$1 AND status='confirmed'
+       AND v2_home_visit_id IS NULL FOR UPDATE`, [id]
     );
     if (!original.rowCount) throw new ApiError(404, 'Cita activa no encontrada');
     const found = await client.query<Rule>('SELECT * FROM availability_rules WHERE id=$1 AND active=true FOR UPDATE', [ruleId]);
     const rule = found.rows[0];
     if (!rule || rule.kind !== original.rows[0]!.kind) throw new ApiError(409, 'Agenda incompatible');
     if (rule.service_id && rule.service_id !== original.rows[0]!.service_id) throw new ApiError(409, 'Servicio incompatible');
-    const start = validateSlot(rule, startsAt);
+    const duration=Number(original.rows[0]!.duration_minutes);
+    const start = validateSlot(rule, startsAt,duration);
     const occupied = await client.query<{count:string}>(
-      `SELECT ((SELECT count(*) FROM appointments WHERE rule_id=$1 AND starts_at=$2
+      `SELECT ((SELECT count(*) FROM appointments WHERE rule_id=$1 AND starts_at<$4 AND ends_at>$2
         AND status='confirmed' AND v2_home_visit_id IS NULL AND id<>$3)
-        +(SELECT count(*) FROM v2_home_visits WHERE rule_id=$1 AND starts_at=$2
-        AND status='confirmed'))::text AS count`,
-      [ruleId, start, id]
+        +(SELECT count(*) FROM v2_home_visits WHERE rule_id=$1 AND starts_at<$4
+        AND ends_at>$2 AND status='confirmed'))::text AS count`,
+      [ruleId, start, id,new Date(start.getTime()+duration*60_000)]
     );
     if (Number(occupied.rows[0]!.count) >= rule.capacity) throw new ApiError(409, 'El cupo ya está lleno');
-    const end = new Date(start.getTime() + rule.slot_minutes * 60_000);
+    const end = new Date(start.getTime() + duration * 60_000);
     await client.query(
       `UPDATE appointments SET rule_id=$2,location_id=$3,starts_at=$4,ends_at=$5,
        sync_state='pending',consumer_version=$6,updated_at=now() WHERE id=$1`,

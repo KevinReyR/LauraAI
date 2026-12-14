@@ -24,6 +24,8 @@ const memoryPath = fileURLToPath(new URL('../../../db/010_v2_conversation_memory
 await db.query(await readFile(memoryPath, 'utf8'));
 const initialCatalogPath = fileURLToPath(new URL('../../../db/011_v2_initial_catalog.sql', import.meta.url));
 await db.query(await readFile(initialCatalogPath, 'utf8'));
+const guidedBookingPath = fileURLToPath(new URL('../../../db/012_v2_guided_booking.sql', import.meta.url));
+await db.query(await readFile(guidedBookingPath, 'utf8'));
 
 const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
 const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;

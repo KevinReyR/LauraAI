@@ -83,7 +83,7 @@
         -160
       ],
       "parameters": {
-        "jsCode": "return $input.all().filter(item=>{\n    const body=String(item.json.body||'');\n    const explicitPrice=/(precio|costo|tarifa|cu[aá]nto cuesta|cu[aá]nto vale|cotiz[a-z]*)/i.test(body);\n    const safe=/cita|agend|precio|examen|paquete|horario|sede|domicilio|convenio|pago|direcci[oó]n/i.test(body)\n      && !/resultado|pdf|hemoglobina|glucemia|positivo|negativo|diagn[oó]stico|medicamento|interpreta|urgencia|emergencia/i.test(body)\n      && !/^(hola|buenos dias|buen dia|buenas|saludos|si|sí|enviar|[0-9]{6})[!., ]*$/i.test(body.trim());\n    return !safe||explicitPrice;\n  });"
+        "jsCode": "return $input.all().filter(item=>{\n    const body=String(item.json.body||'');\n    const explicitPrice=/(precio|costo|tarifa|cu[aá]nto cuesta|cu[aá]nto vale|cotiz[a-z]*)/i.test(body);\n    const guidedStep=/^(?:sede|en sede|domicilio|a domicilio|[1-5]|s[ií],? confirmo|confirmo)$/i.test(body.trim());\n    const safe=/cita|agend|precio|examen|paquete|horario|sede|domicilio|convenio|pago|direcci[oó]n/i.test(body)\n      && !/resultado|pdf|hemoglobina|glucemia|positivo|negativo|diagn[oó]stico|medicamento|interpreta|urgencia|emergencia/i.test(body)\n      && !/^(hola|buenos dias|buen dia|buenas|saludos|si|sí|enviar|[0-9]{6})[!., ]*$/i.test(body.trim());\n    return guidedStep||!safe||explicitPrice;\n  });"
       }
     },
     {
@@ -96,7 +96,7 @@
         160
       ],
       "parameters": {
-        "jsCode": "return $input.all().flatMap((item,index)=>{\n    const body=String(item.json.body||'');\n    const explicitPrice=/(precio|costo|tarifa|cu[aá]nto cuesta|cu[aá]nto vale|cotiz[a-z]*)/i.test(body);\n    const safe=/cita|agend|precio|examen|paquete|horario|sede|domicilio|convenio|pago|direcci[oó]n/i.test(body)\n      && !/resultado|pdf|hemoglobina|glucemia|positivo|negativo|diagn[oó]stico|medicamento|interpreta|urgencia|emergencia/i.test(body)\n      && !/^(hola|buenos dias|buen dia|buenas|saludos|si|sí|enviar|[0-9]{6})[!., ]*$/i.test(body.trim());\n    return safe&&!explicitPrice\n      ?[{json:{...item.json,safeBody:body.slice(0,1000)\n        .replace(/[0-9]{7,}/g,'[número]').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}/g,'[correo]')},pairedItem:{item:index}}]\n      :[];\n  });"
+        "jsCode": "return $input.all().flatMap((item,index)=>{\n    const body=String(item.json.body||'');\n    const explicitPrice=/(precio|costo|tarifa|cu[aá]nto cuesta|cu[aá]nto vale|cotiz[a-z]*)/i.test(body);\n    const guidedStep=/^(?:sede|en sede|domicilio|a domicilio|[1-5]|s[ií],? confirmo|confirmo)$/i.test(body.trim());\n    const safe=/cita|agend|precio|examen|paquete|horario|sede|domicilio|convenio|pago|direcci[oó]n/i.test(body)\n      && !/resultado|pdf|hemoglobina|glucemia|positivo|negativo|diagn[oó]stico|medicamento|interpreta|urgencia|emergencia/i.test(body)\n      && !/^(hola|buenos dias|buen dia|buenas|saludos|si|sí|enviar|[0-9]{6})[!., ]*$/i.test(body.trim());\n    return safe&&!explicitPrice&&!guidedStep\n      ?[{json:{...item.json,safeBody:body.slice(0,1000)\n        .replace(/[0-9]{7,}/g,'[número]').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}/g,'[correo]')},pairedItem:{item:index}}]\n      :[];\n  });"
       }
     },
     {
@@ -180,7 +180,7 @@
         "nodeCredentialType": "openAiApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({model:$env.SAINSA_OPENAI_MODEL||'gpt-4o-mini',temperature:0,\n    response_format:{type:'json_object'},messages:[\n      {role:'system',content:'Clasifica solicitudes administrativas de SAINSA IPS. El tema anterior solo ayuda a entender referencias breves; una solicitud nueva explícita tiene prioridad. Responde SOLO JSON con intents, una lista de 1 a 4 valores de: greeting,faq,exam_search,onsite_booking,home_booking,appointment_query,appointment_reschedule,appointment_cancel,results_query,human_handoff,emergency,unknown. No des consejo médico.'},\n      {role:'user',content:JSON.stringify({message:$json.safeBody,previousTopic:$json.topic})}]})) }}",
+        "jsonBody": "={{ JSON.stringify(({model:$env.SAINSA_OPENAI_MODEL||'gpt-4o-mini',temperature:0,\n    response_format:{type:'json_object'},messages:[\n      {role:'system',content:'Clasifica solicitudes administrativas de SAINSA IPS. Conserva examen, modalidad, fecha y hora mencionados; una solicitud nueva explícita tiene prioridad. Si piden precio y cita, indica ambas intenciones, con la consulta de precio primero. Una duda intermedia sobre resultados no cancela el agendamiento. Responde SOLO JSON con intents, una lista de 1 a 4 valores de: greeting,faq,exam_search,onsite_booking,home_booking,appointment_query,appointment_reschedule,appointment_cancel,results_query,human_handoff,emergency,unknown. No redactes respuesta ni des consejo médico.'},\n      {role:'user',content:JSON.stringify({message:$json.safeBody,previousTopic:$json.topic})}]})) }}",
         "options": {}
       },
       "credentials": {

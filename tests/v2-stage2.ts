@@ -95,7 +95,7 @@ try {
   const pricePhone='+57312'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
   const priceAnswer=await processForPhone(pricePhone,
     'Quisiera hacerme un hemograma, que precio tiene?',{},null);
-  assert.match(priceAnswer.response,/Encontré Hemograma.*tarifa está pendiente de confirmación/i);
+  assert.match(priceAnswer.response,/Encontré Hemograma.*Recepción puede confirmarla y ayudarte a agendar/i);
   const faqPhone='+57313'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
   const missingKnowledge=await processForPhone(faqPhone,'Cuál es la política de acceso?',{},'faq');
   assert.match(missingKnowledge.response,/Te comunico con Recepción/);
@@ -121,27 +121,27 @@ try {
   assert.equal(referenced.json().items[0].priceCents,null);
   const referenceReply=await processForPhone('+57318'+String(Math.floor(Math.random()*1e8)).padStart(8,'0'),
     '¿Cuánto cuesta el ácido fólico?',{catalogNotFound:false});
-  assert.match(referenceReply.response,/ÁCIDO FÓLICO.*tarifa está pendiente/i);
+  assert.match(referenceReply.response,/ÁCIDO FÓLICO.*tarifa aún no está cargada/i);
   const pluralPhone='+57319'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
   const pluralRef=await processForPhone(pluralPhone,'¿Uds hacen ácidos fólicos?',{},null);
   assert.match(pluralRef.response,/ÁCIDO FÓLICO/i);
   const memoryPhone='+57320'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
   const previous=await processForPhone(memoryPhone,
     'Quisiera hacerme un hemograma, qué precio tiene?',{},null);
-  assert.match(previous.response,/Hemograma.*tarifa está pendiente/i);
+  assert.match(previous.response,/Hemograma.*tarifa aún no está cargada/i);
   await db.query(`UPDATE conversation_state SET last_topic_updated_at=now()-interval '2 days'
     WHERE conversation_id=$1`,[previous.message.conversationId]);
   const resumedGreeting=await processForPhone(memoryPhone,'Hola',{},null);
   assert.match(resumedGreeting.response,/Seguimos con tu consulta sobre Hemograma/i);
   const pluralQuestion=await processForPhone(memoryPhone,'Uds hacen hemogramas?',{},null);
-  assert.match(pluralQuestion.response,/Hemograma figura en el catálogo/i);
+  assert.match(pluralQuestion.response,/ofrecemos Hemograma/i);
   const repeatedQuestion=await processForPhone(memoryPhone,
     'Quisiera saber si Uds hacen hemogramas?',{},null);
-  assert.match(repeatedQuestion.response,/Hemograma figura en el catálogo/i);
+  assert.match(repeatedQuestion.response,/ofrecemos Hemograma/i);
   const shortFollowup=await processForPhone(memoryPhone,'¿Y cuánto cuesta?',{},null);
-  assert.match(shortFollowup.response,/Hemograma.*tarifa está pendiente/i);
+  assert.match(shortFollowup.response,/Hemograma.*tarifa aún no está cargada/i);
   const catalogHomeFollowup=await processForPhone(memoryPhone,'¿Lo hacen a domicilio?',{},null);
-  assert.match(catalogHomeFollowup.response,/Recepción debe confirmar si está disponible a domicilio/i);
+  assert.match(catalogHomeFollowup.response,/Recepción puede confirmar la toma a domicilio/i);
   const humanTakeover=await processForPhone(memoryPhone,'Quiero un asesor',{},null);
   assert.match(humanTakeover.response,/Recepción/);
   await db.query(`UPDATE conversations SET mode='bot' WHERE id=$1`,
@@ -208,14 +208,18 @@ try {
   assert.equal(cal.rows[0]!.count,1);
 
   const bookingDate=nextDate(6);
+  await db.query('UPDATE services SET is_test=false WHERE id=$1',[service]);
   await db.query(`INSERT INTO availability_rules
     (kind,service_id,location_id,weekday,start_time,end_time,slot_minutes,capacity)
     VALUES('sede',$1,$2,$3,'09:00','10:00',30,1)`,[service,location,weekday(bookingDate)]);
   const booking=await processMessage(`Quiero agendar hemograma para ${bookingDate}`);
-  assert.match(booking.result.response,/Cupos disponibles/);
-  const bookingCode=booking.result.response.match(/:\s*(\d{6})/);
-  assert.ok(bookingCode);
-  const booked=await processMessage(bookingCode[1]!);
+  assert.match(booking.result.response,/horarios/i);
+  assert.doesNotMatch(booking.result.response,/\d{6}/);
+  const selected=await processMessage('1');
+  assert.match(selected.result.response,/nombre completo/i);
+  const named=await processMessage('Juan Pérez');
+  assert.match(named.result.response,/¿Confirmas la cita\?/);
+  const booked=await processMessage('Sí, confirmo');
   assert.match(booked.result.response,/confirmada/);
   const secondAppointment=(await db.query<{id:string}>(`SELECT id FROM appointments
     WHERE contact_id=$1 AND id<>$2 AND status='confirmed'`,
@@ -279,7 +283,7 @@ try {
   assert.equal(inactive.rows[0]!.is_test,true);
   const packageReply=await processForPhone('+57322'+String(Math.floor(Math.random()*1e8)).padStart(8,'0'),
     '¿Cuánto cuesta SALUD RENAL?',{},null);
-  assert.match(packageReply.response,/Precio del paquete:.*50\.000/i);
+  assert.match(packageReply.response,/SALUD RENAL cuesta.*50\.000/i);
   const catalogAdmin=(await db.query<{id:string}>(`INSERT INTO staff_users
     (email,display_name,role,password_hash) VALUES($1,'Administración','administracion','test')
     RETURNING id`,[`catalog-${randomUUID()}@example.test`])).rows[0]!.id;
@@ -325,11 +329,11 @@ try {
   assert.match(starting.response,/fecha/i);
   const interrupted=await processForPhone(resumePhone,'¿Cuánto cuesta el hemograma?',{},
     'exam_search');
-  assert.match(interrupted.response,/Cotización/i);
+  assert.match(interrupted.response,/cuesta/i);
   const resumed=await processForPhone(resumePhone,resumeDate,{},'unknown');
-  assert.match(resumed.response,/Cupos disponibles/i);
+  assert.match(resumed.response,/horarios/i);
   const quoted=await processMessage('¿Cuánto cuesta Hemograma y Glucosa?');
-  assert.match(quoted.result.response,/Cotización/);
+  assert.match(quoted.result.response,/valor total/i);
   assert.match(quoted.result.response,/37\.000/);
   const more=await processMessage('Agrégale Creatinina');
   assert.match(more.result.response,/51\.000/);
@@ -341,6 +345,73 @@ try {
     [first.message.conversationId]);
   assert.equal(quoteRows.rows[0]!.count,2);
 
+  const combinedDate=nextDate(11);
+  await db.query(`INSERT INTO availability_rules
+    (kind,location_id,weekday,start_time,end_time,slot_minutes,capacity)
+    VALUES('sede',$1,$2,'07:00','09:00',30,1)`, [location,weekday(combinedDate)]);
+  const combinedPhone='+57319'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  const combinedStart=await processForPhone(combinedPhone,
+    `Quiero una cita para Hemograma y Glucosa el ${combinedDate} a las 7:00 en sede`,{},
+    'onsite_booking');
+  assert.match(combinedStart.response,/7:00/);
+  assert.match(combinedStart.response,/nombre completo/i);
+  const deliveryAside=await processForPhone(combinedPhone,
+    'Antes de agendar, ¿cuánto demoran los resultados?',{},null);
+  assert.match(deliveryAside.response,/tiempo de entrega confirmado/i);
+  const combinedName=await processForPhone(combinedPhone,'Ana López',{},null);
+  assert.match(combinedName.response,/Exámenes: (?:Glucosa, Hemograma|Hemograma, Glucosa)/i);
+  assert.match(combinedName.response,/37\.000/);
+  assert.match(combinedName.response,/¿Confirmas la cita\?/);
+  const combinedConfirm=await processForPhone(combinedPhone,'Sí, confirmo',{},null);
+  assert.match(combinedConfirm.response,/confirmada/i);
+  const combinedAppointments=await db.query<{id:string;minutes:number;count:number}>(
+    `SELECT a.id,EXTRACT(EPOCH FROM (a.ends_at-a.starts_at))/60 AS minutes,
+      count(i.service_id)::int AS count FROM appointments a
+      JOIN v2_appointment_items i ON i.appointment_id=a.id
+      WHERE a.contact_id=$1 GROUP BY a.id`,[combinedStart.message.contactId]);
+  assert.equal(combinedAppointments.rowCount,1);
+  assert.equal(Number(combinedAppointments.rows[0]!.minutes),60);
+  assert.equal(combinedAppointments.rows[0]!.count,2);
+  const afterCombined=await findAvailability({kind:'sede',date:combinedDate,
+    locationId:location,serviceId:glucose});
+  assert.ok(!(afterCombined.items as Array<{starts_at:Date}>).some(row=>
+    row.starts_at.toISOString()===`${combinedDate}T12:30:00.000Z`));
+  const combinedRepeat=await processForPhone(combinedPhone,'Sí, confirmo',{},null);
+  assert.doesNotMatch(combinedRepeat.response,/quedó confirmada/i);
+  const combinedCount=await db.query<{count:number}>(
+    `SELECT count(*)::int AS count FROM appointments WHERE contact_id=$1`,
+    [combinedStart.message.contactId]);
+  assert.equal(combinedCount.rows[0]!.count,1);
+
+  const invitePhone='+57320'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  const invite=await processForPhone(invitePhone,'¿Cuánto cuesta la Glucosa?',{},null);
+  assert.match(invite.response,/12\.000/);
+  assert.match(invite.response,/cita en sede o a domicilio/i);
+  const yes=await processForPhone(invitePhone,'Sí',{},null);
+  assert.match(yes.response,/sede o que vayamos a tu domicilio/i);
+  const modality=await processForPhone(invitePhone,'Sede',{},null);
+  assert.match(modality.response,/fecha/i);
+
+  const changedPriceDate=nextDate(14);
+  await db.query(`INSERT INTO availability_rules
+    (kind,location_id,weekday,start_time,end_time,slot_minutes,capacity)
+    VALUES('sede',$1,$2,'10:00','11:00',30,1)`,[location,weekday(changedPriceDate)]);
+  const changedPricePhone='+57324'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  const changedPriceStart=await processForPhone(changedPricePhone,
+    `Quiero una cita de Hemograma el ${changedPriceDate} en sede`,{},'onsite_booking');
+  assert.match(changedPriceStart.response,/horarios/i);
+  await processForPhone(changedPricePhone,'1',{},null);
+  const changedPriceSummary=await processForPhone(changedPricePhone,'Luis Rojas',{},null);
+  assert.match(changedPriceSummary.response,/25\.000/);
+  await db.query('UPDATE services SET price_cop=26000 WHERE id=$1',[service]);
+  const changedPriceConfirm=await processForPhone(changedPricePhone,'Sí, confirmo',{},null);
+  assert.match(changedPriceConfirm.response,/valor o la duración cambió/i);
+  const noPrematureBooking=await db.query<{count:number}>(
+    'SELECT count(*)::int AS count FROM appointments WHERE contact_id=$1',
+    [changedPriceStart.message.contactId]);
+  assert.equal(noPrematureBooking.rows[0]!.count,0);
+  await db.query('UPDATE services SET price_cop=25000 WHERE id=$1',[service]);
+
   const homeDate=nextDate(7);
   await db.query(`INSERT INTO availability_rules
     (kind,service_id,weekday,start_time,end_time,slot_minutes,capacity)
@@ -351,10 +422,10 @@ try {
   const homeConversationPhone='+57315'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
   const homeFirst=await processForPhone(homeConversationPhone,
     `Quiero agendar Hemograma a domicilio para ${homeDate}`,{},'home_booking');
-  assert.match(homeFirst.response,/municipio, barrio y dirección/i);
+  assert.match(homeFirst.response,/municipio y barrio/i);
   const homeFollowup=await processForPhone(homeConversationPhone,
     'Municipio ficticio, Barrio ficticio, Calle 9',{},'home_booking');
-  assert.match(homeFollowup.response,/Cupos disponibles/);
+  assert.match(homeFollowup.response,/horarios/i);
   const homeConversationOffers=await db.query<{count:number}>(`SELECT count(*)::int AS count
     FROM appointment_offers WHERE conversation_id=$1 AND consumer_version=2`,
     [homeFirst.message.conversationId]);
@@ -391,6 +462,38 @@ try {
     WHERE kind='domicilio' AND starts_at=$1 AND status='confirmed'`,
     [`${homeDate}T09:00:00-05:00`]);
   assert.equal(occupied.rows[0]!.count,1);
+  const guidedHomeDate=nextDate(12);
+  await db.query(`INSERT INTO availability_rules
+    (kind,weekday,start_time,end_time,slot_minutes,capacity)
+    VALUES('domicilio',$1,'07:00','08:00',30,1)`,[weekday(guidedHomeDate)]);
+  const guidedHomePhone='+57323'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  const guidedPrice=await processForPhone(guidedHomePhone,
+    '¿Cuánto cuesta el Hemograma a domicilio?',{},null);
+  assert.match(guidedPrice.response,/municipio y barrio/i);
+  const guidedCoverage=await processForPhone(guidedHomePhone,
+    'En Municipio ficticio, barrio ficticio',{},null);
+  assert.match(guidedCoverage.response,/Total:.*30\.000/i);
+  const guidedDate=await processForPhone(guidedHomePhone,guidedHomeDate,{},null);
+  assert.match(guidedDate.response,/horarios/i);
+  const guidedTime=await processForPhone(guidedHomePhone,'1',{},null);
+  assert.match(guidedTime.response,/nombre completo/i);
+  const guidedName=await processForPhone(guidedHomePhone,'María Gómez',{},null);
+  assert.match(guidedName.response,/dirección completa/i);
+  const guidedAddress=await processForPhone(guidedHomePhone,
+    'Calle 9 # 10-20, apartamento 3',{},null);
+  assert.match(guidedAddress.response,/Desplazamiento:.*5\.000/i);
+  assert.match(guidedAddress.response,/Total:.*30\.000/i);
+  const guidedBooked=await processForPhone(guidedHomePhone,'Sí, confirmo',{},null);
+  assert.match(guidedBooked.response,/confirmada/i);
+  const guidedSaved=await db.query<{id:string;address:string;item_count:number;
+    coverage_zone_id:string}>(`SELECT a.id,a.address,a.v2_coverage_zone_id AS coverage_zone_id,
+    (SELECT count(*)::int FROM v2_appointment_items WHERE appointment_id=a.id) AS item_count
+    FROM appointments a WHERE a.contact_id=$1 AND a.status='confirmed'`,
+    [guidedPrice.message.contactId]);
+  assert.equal(guidedSaved.rowCount,1);
+  assert.equal(guidedSaved.rows[0]!.coverage_zone_id,zone);
+  assert.equal(guidedSaved.rows[0]!.item_count,1);
+  assert.match(guidedSaved.rows[0]!.address,/Calle 9/);
   const moveRule=(await db.query<{id:string}>(`INSERT INTO availability_rules
     (kind,service_id,weekday,start_time,end_time,slot_minutes,capacity)
     VALUES('domicilio',$1,$2,'10:00','10:30',30,1) RETURNING id`,

@@ -61,18 +61,20 @@ await save('wf-02-ai-orchestrator.json','AI Orchestrator & Conversation State',[
   code('Quick Response Only',-80,-160,`return $input.all().filter(item=>{
     const body=String(item.json.body||'');
     const explicitPrice=/(precio|costo|tarifa|cu[aá]nto cuesta|cu[aá]nto vale|cotiz[a-z]*)/i.test(body);
+    const guidedStep=/^(?:sede|en sede|domicilio|a domicilio|[1-5]|s[ií],? confirmo|confirmo)$/i.test(body.trim());
     const safe=/cita|agend|precio|examen|paquete|horario|sede|domicilio|convenio|pago|direcci[oó]n/i.test(body)
       && !/resultado|pdf|hemoglobina|glucemia|positivo|negativo|diagn[oó]stico|medicamento|interpreta|urgencia|emergencia/i.test(body)
       && !/^(hola|buenos dias|buen dia|buenas|saludos|si|sí|enviar|[0-9]{6})[!., ]*$/i.test(body.trim());
-    return !safe||explicitPrice;
+    return guidedStep||!safe||explicitPrice;
   });`),
   code('Needs Intent Model',-80,160,`return $input.all().flatMap((item,index)=>{
     const body=String(item.json.body||'');
     const explicitPrice=/(precio|costo|tarifa|cu[aá]nto cuesta|cu[aá]nto vale|cotiz[a-z]*)/i.test(body);
+    const guidedStep=/^(?:sede|en sede|domicilio|a domicilio|[1-5]|s[ií],? confirmo|confirmo)$/i.test(body.trim());
     const safe=/cita|agend|precio|examen|paquete|horario|sede|domicilio|convenio|pago|direcci[oó]n/i.test(body)
       && !/resultado|pdf|hemoglobina|glucemia|positivo|negativo|diagn[oó]stico|medicamento|interpreta|urgencia|emergencia/i.test(body)
       && !/^(hola|buenos dias|buen dia|buenas|saludos|si|sí|enviar|[0-9]{6})[!., ]*$/i.test(body.trim());
-    return safe&&!explicitPrice
+    return safe&&!explicitPrice&&!guidedStep
       ?[{json:{...item.json,safeBody:body.slice(0,1000)
         .replace(/[0-9]{7,}/g,'[número]').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}/g,'[correo]')},pairedItem:{item:index}}]
       :[];
@@ -90,7 +92,7 @@ await save('wf-02-ai-orchestrator.json','AI Orchestrator & Conversation State',[
     '({claimToken:$json.processing_token})'),
   {...openai('Classify V2 Intent','chat/completions',`({model:$env.SAINSA_OPENAI_MODEL||'gpt-4o-mini',temperature:0,
     response_format:{type:'json_object'},messages:[
-      {role:'system',content:'Clasifica solicitudes administrativas de SAINSA IPS. El tema anterior solo ayuda a entender referencias breves; una solicitud nueva explícita tiene prioridad. Responde SOLO JSON con intents, una lista de 1 a 4 valores de: greeting,faq,exam_search,onsite_booking,home_booking,appointment_query,appointment_reschedule,appointment_cancel,results_query,human_handoff,emergency,unknown. No des consejo médico.'},
+      {role:'system',content:'Clasifica solicitudes administrativas de SAINSA IPS. Conserva examen, modalidad, fecha y hora mencionados; una solicitud nueva explícita tiene prioridad. Si piden precio y cita, indica ambas intenciones, con la consulta de precio primero. Una duda intermedia sobre resultados no cancela el agendamiento. Responde SOLO JSON con intents, una lista de 1 a 4 valores de: greeting,faq,exam_search,onsite_booking,home_booking,appointment_query,appointment_reschedule,appointment_cancel,results_query,human_handoff,emergency,unknown. No redactes respuesta ni des consejo médico.'},
       {role:'user',content:JSON.stringify({message:$json.safeBody,previousTopic:$json.topic})}]})`,160,160),onError:'continueRegularOutput'},
   code('Validated Intent Hint',400,160,`return $input.all().map((item,index)=>{
     let ai=null;
