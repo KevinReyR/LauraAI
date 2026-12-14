@@ -2,13 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 
 const [kind, credentialId, third, fourth, fifth, sixth] = process.argv.slice(2);
-const requiresRecipient = kind === 'whatsapp' || kind === 'synthetic-live-greeting' || kind === 'synthetic-message';
+const requiresRecipient = kind === 'whatsapp' || kind === 'whatsapp-buttons' ||
+  kind === 'synthetic-live-greeting' || kind === 'synthetic-message';
 const requiresMessage = kind === 'synthetic-message';
 const recipient = requiresRecipient ? third : undefined;
 const message = requiresMessage ? fourth : undefined;
 const outputPath = requiresMessage ? fifth : requiresRecipient ? fourth : third;
 const workflowId = requiresMessage ? sixth : requiresRecipient ? fifth : fourth;
-if (!['openai', 'calendar-onsite', 'calendar-home', 'calendar-onsite-id', 'calendar-onsite-parity', 'calendar-onsite-exact', 'calendar-onsite-lookup', 'whatsapp', 'synthetic-greeting', 'synthetic-live-greeting', 'synthetic-message'].includes(kind) ||
+if (!['openai', 'calendar-onsite', 'calendar-home', 'calendar-onsite-id', 'calendar-onsite-parity', 'calendar-onsite-exact', 'calendar-onsite-lookup', 'whatsapp', 'whatsapp-buttons', 'synthetic-greeting', 'synthetic-live-greeting', 'synthetic-message'].includes(kind) ||
     !/^[A-Za-z0-9_-]+$/.test(credentialId ?? '') || !outputPath ||
     !/^[A-Za-z0-9_-]+$/.test(workflowId ?? '')) {
   throw new Error('Usage: node make-v2-connection-probe.mjs KIND CREDENTIAL_ID [TEST_RECIPIENT] [TEST_MESSAGE] OUTPUT_PATH WORKFLOW_ID');
@@ -99,6 +100,21 @@ if (kind === 'openai') {
       id: credentialId, name: 'Google Calendar account'
     }}
   }, 'Create Fictitious Event');
+} else if (kind === 'whatsapp-buttons') {
+  append({
+    id:randomUUID(),name:'Send Isolated Hour Buttons',
+    type:'n8n-nodes-base.httpRequest',typeVersion:4.2,position:[240,0],
+    parameters:{method:'POST',
+      url:'={{ "https://graph.facebook.com/v24.0/" + $env.SAINSA_WA_PHONE_ID + "/messages" }}',
+      authentication:'predefinedCredentialType',nodeCredentialType:'whatsAppApi',
+      sendBody:true,specifyBody:'json',jsonBody:JSON.stringify({
+        messaging_product:'whatsapp',to:recipient.replace(/\D/g,''),type:'interactive',
+        interactive:{type:'button',body:{text:'SAINSA IPS: selecciona un horario. Esta selección no crea una cita.'},
+          action:{buttons:['8:00 a. m.','8:30 a. m.','9:00 a. m.'].map((title,index)=>({
+            type:'reply',reply:{id:`isolated-hour-${index+1}`,title}}))}}
+      }),options:{}},
+    credentials:{whatsAppApi:{id:credentialId,name:'WhatsApp account'}}
+  },trigger.name);
 } else if (kind === 'synthetic-greeting' || kind === 'synthetic-live-greeting' || kind === 'synthetic-message') {
   append({
     id: randomUUID(), name: 'Register Fictitious Greeting',

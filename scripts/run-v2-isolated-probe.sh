@@ -11,7 +11,7 @@ recipient="${3:-}"
 message="${*:4}"
 case "$kind" in
   openai|calendar-onsite|calendar-home|calendar-onsite-id|calendar-onsite-parity|calendar-onsite-exact|calendar-onsite-lookup|synthetic-greeting) test "$#" -eq 2 ;;
-  whatsapp|synthetic-live-greeting) test "$#" -eq 3 ;;
+  whatsapp|whatsapp-buttons|synthetic-live-greeting) test "$#" -eq 3 ;;
   synthetic-message) test "$#" -ge 4 && test -n "$recipient" && test -n "$message" ;;
   *) printf 'unknown probe kind\n' >&2; exit 2 ;;
 esac
@@ -59,7 +59,7 @@ PY
 
 "${compose[@]}" stop n8n
 args=("$kind" "$credential_id")
-if [[ "$kind" == whatsapp || "$kind" == synthetic-live-greeting || "$kind" == synthetic-message ]]; then args+=("$recipient"); fi
+if [[ "$kind" == whatsapp || "$kind" == whatsapp-buttons || "$kind" == synthetic-live-greeting || "$kind" == synthetic-message ]]; then args+=("$recipient"); fi
 if [[ "$kind" == synthetic-message ]]; then args+=("$message"); fi
 "${compose[@]}" run --rm --no-deps --user 0 --entrypoint node \
   -v "$repo_dir/scripts/make-v2-connection-probe.mjs:/probe.mjs:ro" \
