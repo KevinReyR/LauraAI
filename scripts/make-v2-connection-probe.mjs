@@ -9,7 +9,7 @@ const recipient = requiresRecipient ? third : undefined;
 const message = requiresMessage ? fourth : undefined;
 const outputPath = requiresMessage ? fifth : requiresRecipient ? fourth : third;
 const workflowId = requiresMessage ? sixth : requiresRecipient ? fifth : fourth;
-if (!['openai', 'calendar-onsite', 'calendar-home', 'calendar-onsite-id', 'calendar-onsite-parity', 'calendar-onsite-exact', 'calendar-onsite-lookup', 'whatsapp', 'whatsapp-buttons', 'template-lookup', 'synthetic-greeting', 'synthetic-live-greeting', 'synthetic-message'].includes(kind) ||
+if (!['openai', 'calendar-onsite', 'calendar-home', 'calendar-onsite-id', 'calendar-onsite-parity', 'calendar-onsite-exact', 'calendar-onsite-lookup', 'whatsapp', 'whatsapp-buttons', 'synthetic-greeting', 'synthetic-live-greeting', 'synthetic-message'].includes(kind) ||
     !/^[A-Za-z0-9_-]+$/.test(credentialId ?? '') || !outputPath ||
     !/^[A-Za-z0-9_-]+$/.test(workflowId ?? '')) {
   throw new Error('Usage: node make-v2-connection-probe.mjs KIND CREDENTIAL_ID [TEST_RECIPIENT] [TEST_MESSAGE] OUTPUT_PATH WORKFLOW_ID');
@@ -100,19 +100,6 @@ if (kind === 'openai') {
       id: credentialId, name: 'Google Calendar account'
     }}
   }, 'Create Fictitious Event');
-} else if (kind === 'template-lookup') {
-  append({id:randomUUID(),name:'Get WhatsApp Account',
-    type:'n8n-nodes-base.httpRequest',typeVersion:4.2,position:[240,0],
-    parameters:{method:'GET',
-      url:'={{ "https://graph.facebook.com/v24.0/" + $env.SAINSA_WA_PHONE_ID + "?fields=whatsapp_business_account" }}',
-      authentication:'predefinedCredentialType',nodeCredentialType:'whatsAppApi',options:{}},
-    credentials:{whatsAppApi:{id:credentialId,name:'WhatsApp account'}}},trigger.name);
-  append({id:randomUUID(),name:'Get Approved Reminder Template',
-    type:'n8n-nodes-base.httpRequest',typeVersion:4.2,position:[480,0],
-    parameters:{method:'GET',
-      url:'={{ "https://graph.facebook.com/v24.0/" + $json.whatsapp_business_account.id + "/message_templates?name=sainsa_recordatorio_cita_v2" }}',
-      authentication:'predefinedCredentialType',nodeCredentialType:'whatsAppApi',options:{}},
-    credentials:{whatsAppApi:{id:credentialId,name:'WhatsApp account'}}},'Get WhatsApp Account');
 } else if (kind === 'whatsapp-buttons') {
   append({
     id:randomUUID(),name:'Send Isolated Hour Buttons',
