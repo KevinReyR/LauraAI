@@ -250,7 +250,9 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
   app.get('/appointments', async (request) => {
     await requireStaff(request, ['administracion','recepcion','auxiliar']);
     const rows = await db.query(
-      `SELECT a.*,c.full_name,c.phone_e164,s.name AS service_name,l.name AS location_name
+      `SELECT a.*,c.full_name,c.phone_e164,
+         CASE WHEN s.active=true THEN s.name WHEN s.id IS NOT NULL THEN 'Servicio retirado'
+           ELSE NULL END AS service_name,l.name AS location_name
        FROM appointments a JOIN contacts c ON c.id=a.contact_id
        LEFT JOIN services s ON s.id=a.service_id LEFT JOIN locations l ON l.id=a.location_id
        WHERE a.starts_at>now()-interval '30 days' ORDER BY a.starts_at LIMIT 300`

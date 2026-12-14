@@ -45,7 +45,8 @@ export default function Content({api}:{api:Api}) {
       api.get<{items:Service[]}>('/services'),api.get<{items:Location[]}>('/locations'),
       api.get<{items:Document[]}>('/knowledge'),api.get<CatalogMeta>('/v2/content/catalog-metadata')
     ]);
-    setServices(s.items);setLocations(l.items);setDocuments(d.items);setCatalogMeta(m);
+    setServices(s.items.filter(item=>item.active));setLocations(l.items);
+    setDocuments(d.items);setCatalogMeta(m);
   }
   useEffect(()=>{void load().catch(cause=>setError((cause as Error).message));},[api]);
 

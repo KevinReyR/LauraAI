@@ -4,7 +4,7 @@ import type { Api, Role } from '../api';
 import HomeVisits from './HomeVisits';
 
 type Contact = {id:string;full_name:string;phone_e164:string};
-type Service = {id:string;name:string;duration_minutes:number};
+type Service = {id:string;name:string;duration_minutes:number;active:boolean};
 type Location = {id:string;name:string};
 type Rule = {id:string;kind:'sede'|'domicilio';weekday:number;start_time:string;end_time:string;slot_minutes:number;capacity:number;location_id:string|null};
 type Slot = {rule_id:string;starts_at:string;capacity:number;used:number;location_id:string|null};
@@ -53,7 +53,7 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
       canEdit ? api.get<{exams:Array<{service_id:string}>}>('/v2/content/catalog-metadata')
         : Promise.resolve({exams:[] as Array<{service_id:string}>})
     ]);
-    setAppointments(a.items);setContacts(c.items);setServices(s.items);setLocations(l.items);
+    setAppointments(a.items);setContacts(c.items);setServices(s.items.filter(item=>item.active));setLocations(l.items);
     setRules(r.items);setExamIds(metadata.exams.map(exam=>exam.service_id));
   }
   useEffect(()=>{void load().catch(cause=>setError((cause as Error).message));},[api]);
