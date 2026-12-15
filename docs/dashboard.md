@@ -19,3 +19,7 @@ Los porcentajes sin denominador se muestran como «—» y los gráficos sin dat
 ## Publicación
 
 Aplicar `db/013_v2_dashboard.sql` antes de actualizar la API. El script `npm run migrate` incluye la migración, y la suite `npm run test:v2:local` la instala en bases desechables. Desplegar la API antes del panel para que Inicio pueda cargar. Verificar las respuestas de 7 y 30 días, los cuatro roles, la visualización móvil y los estados vacíos. La primera semana de «Exámenes más consultados» puede mostrar pocas consultas porque el registro no es retroactivo.
+
+## Despliegue del 15 de diciembre de 2026
+
+La migración 013 se aplicó en producción después de guardar un respaldo de PostgreSQL en `/opt/sainsa-v2-backups/20261215-dashboard-pre-migration.dump`. La API se reconstruyó y el panel se publicó en Netlify. El HTML público sirvió `index-CN12GnO5.js` y `index-CxrN-lDU.css` con HTTP 200. Una consulta autenticada temporal a la API de producción respondió 200 para siete y treinta días, devolvió 7 y 30 puntos diarios respectivamente y omitió teléfonos y correos de la lista de citas; la sesión temporal se eliminó. En ese momento se observaron una conversación, una cita y cero exámenes consultados en ambos períodos. La suite local V2 y el build de API y panel pasaron.
