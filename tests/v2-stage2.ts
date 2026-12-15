@@ -18,13 +18,14 @@ const {v2ResultRoutes}=await import('../apps/api/src/routes/v2-results.js');
 const {v2CalendarRoutes}=await import('../apps/api/src/routes/v2-calendar.js');
 const {v2OperationsRoutes}=await import('../apps/api/src/routes/v2-operations.js');
 const {dashboardRoutes}=await import('../apps/api/src/routes/dashboard.js');
+const {workspaceRoutes}=await import('../apps/api/src/routes/workspace.js');
 const {contentRoutes}=await import('../apps/api/src/routes/content.js');
 const app=Fastify();
 app.setErrorHandler((error,_request,reply)=>reply.code((error as {statusCode?:number}).statusCode??500)
   .send({error:error.message}));
 for(const route of [v2Routes,v2OrchestratorRoutes,v2BookingRoutes,v2KnowledgeRoutes,
   v2CommercialRoutes,v2ReminderRoutes,v2ResultRoutes,v2CalendarRoutes,v2OperationsRoutes,
-  contentRoutes,appointmentRoutes,dashboardRoutes]) await app.register(route,{prefix:'/api'});
+  contentRoutes,appointmentRoutes,dashboardRoutes,workspaceRoutes]) await app.register(route,{prefix:'/api'});
 const headers={'x-workflow-secret':process.env.WORKFLOW_SECRET!};
 const post=(path:string,payload:unknown)=>app.inject({method:'POST',url:`/api/integration/v2${path}`,
   headers,payload});
@@ -928,6 +929,65 @@ try {
     headers:{authorization:`Bearer ${managerSession}`}});
   assert.equal(managerDashboard.statusCode,200,managerDashboard.body);
   assert.deepEqual(managerDashboard.json().upcoming,dashboard.json().upcoming);
+  const calendarParams=new URLSearchParams({from:nextDate(-1),to:nextDate(35),kind:'all'});
+  const defaultCalendar=await app.inject({method:'GET',url:`/api/agenda/calendar?${calendarParams}`,
+    headers:{authorization:`Bearer ${adminSession}`}});
+  assert.equal(defaultCalendar.statusCode,200,defaultCalendar.body);
+  assert.ok(!defaultCalendar.json().items.some((item:{id:string})=>item.id===shared.json().id));
+  calendarParams.set('includeCancelled','true');
+  const calendar=await app.inject({method:'GET',url:`/api/agenda/calendar?${calendarParams}`,
+    headers:{authorization:`Bearer ${adminSession}`}});
+  assert.equal(calendar.statusCode,200,calendar.body);
+  const calendarItems=calendar.json().items as Array<{id:string;event_type:string;
+    patient_count?:number;status:string}>;
+  assert.equal(calendarItems.filter(item=>item.id===shared.json().id).length,1);
+  assert.equal(calendarItems.find(item=>item.id===shared.json().id)?.patient_count,2);
+  assert.equal(calendarItems.find(item=>item.id===shared.json().id)?.status,'cancelled');
+  assert.ok(!calendarItems.some(item=>memberIds.some(member=>member.appointment_id===item.id)));
+  const auxiliaryCalendar=await app.inject({method:'GET',url:`/api/agenda/calendar?${calendarParams}`,
+    headers:{authorization:`Bearer ${auxiliarySession}`}});
+  assert.equal(auxiliaryCalendar.statusCode,200,auxiliaryCalendar.body);
+  assert.ok(!auxiliaryCalendar.json().items.some((item:{id:string})=>item.id===shared.json().id));
+  const managerCalendar=await app.inject({method:'GET',url:`/api/agenda/calendar?${calendarParams}`,
+    headers:{authorization:`Bearer ${managerSession}`}});
+  assert.equal(managerCalendar.statusCode,403);
+  const invalidCalendar=await app.inject({method:'GET',
+    url:`/api/agenda/calendar?from=${nextDate(1)}&to=${nextDate(50)}`,
+    headers:{authorization:`Bearer ${adminSession}`}});
+  assert.equal(invalidCalendar.statusCode,400);
+  const directory=await app.inject({method:'GET',url:'/api/contact-directory?page=1',
+    headers:{authorization:`Bearer ${adminSession}`}});
+  assert.equal(directory.statusCode,200,directory.body);
+  assert.ok(directory.json().items.some((item:{id:string})=>item.id===first.message.contactId));
+  assert.ok(directory.json().items.every((item:Record<string,unknown>)=>
+    !('result_pending' in item) && !('result_failed' in item)));
+  const freshContact=(await db.query<{id:string}>(`INSERT INTO contacts(full_name,phone_e164)
+    VALUES('Contacto sin autorización',$1) RETURNING id`,
+    ['+57318'+String(Math.floor(Math.random()*1e8)).padStart(8,'0')])).rows[0]!.id;
+  const pendingFilter=await app.inject({method:'GET',
+    url:'/api/contact-directory?tag=Autorizaci%C3%B3n%20pendiente',
+    headers:{authorization:`Bearer ${adminSession}`}});
+  assert.equal(pendingFilter.statusCode,200,pendingFilter.body);
+  assert.ok(pendingFilter.json().items.some((item:{id:string})=>item.id===freshContact));
+  await db.query(`INSERT INTO result_notices(contact_id,created_by,state)
+    VALUES($1,$2,'pending')`,[first.message.contactId,operationsStaff]);
+  const receptionDirectory=await app.inject({method:'GET',
+    url:'/api/contact-directory?tag=Resultado%20por%20entregar',headers:staffHeaders});
+  assert.equal(receptionDirectory.statusCode,200,receptionDirectory.body);
+  assert.ok(receptionDirectory.json().items.some((item:{id:string})=>item.id===first.message.contactId));
+  const adminResultFilter=await app.inject({method:'GET',
+    url:'/api/contact-directory?tag=Resultado%20por%20entregar',
+    headers:{authorization:`Bearer ${adminSession}`}});
+  assert.equal(adminResultFilter.statusCode,200,adminResultFilter.body);
+  assert.equal(adminResultFilter.json().total,0);
+  const overview=await app.inject({method:'GET',
+    url:`/api/contacts/${first.message.contactId}/overview`,
+    headers:{authorization:`Bearer ${adminSession}`}});
+  assert.equal(overview.statusCode,200,overview.body);
+  assert.ok(!JSON.stringify(overview.json()).includes('storage_key'));
+  const managerDirectory=await app.inject({method:'GET',url:'/api/contact-directory',
+    headers:{authorization:`Bearer ${managerSession}`}});
+  assert.equal(managerDirectory.statusCode,403);
   const draft=await app.inject({method:'POST',url:'/api/knowledge',
     headers:{authorization:`Bearer ${adminSession}`},payload:{title:'Preparación ficticia',
       body:'Preparación aprobada de prueba.',category:'preparation'}});

@@ -2,6 +2,8 @@
 
 El menú **Inicio** presenta indicadores y gráficas operativas de 7 o 30 días, próximas citas y exámenes consultados. Las definiciones y el alcance del registro están en [la guía del tablero](docs/dashboard.md).
 
+La [guía de Agenda y Contactos](docs/agenda-contactos.md) describe el calendario, las etiquetas automáticas y el resumen de interacciones.
+
 **V2 en producción técnica (14 de diciembre de 2026):** la API, las migraciones y el panel Netlify V2 están desplegados; 13 de los 14 flujos V2 están publicados en n8n. Los tres flujos SAINSA V1 están inactivos. Los recordatorios de cita a 24 y 2 horas están habilitados con la plantilla aprobada por SAINSA; la preparación y la entrega de resultados V2 siguen apagadas. La selección de hora ofrece tres botones y una opción para ver dos horarios más. Meta aceptó un mensaje de botones en el entorno aislado; queda por verificar la entrega de un recordatorio a una cita elegible y una reserva real completa por WhatsApp. Consulte el [corte de producción](docs/v2-production-cutover.md), el [estado de la etapa 2](docs/v2-stage-2-progress.md), la [matriz de 42 escenarios](docs/v2-acceptance-matrix.md) y el [manual de operación](docs/v2-stage-2-operations.md). Los apartados históricos de V1 describen la versión anterior.
 
 Piloto con WhatsApp Business Platform, n8n, PostgreSQL, Redis, panel React/Vite en Netlify y API Fastify en el VPS. El alcance aprobado está en el [plan de SAINSA](https://chatgpt.com/space/page_637b3daee8d4819186da350140b9c7b6).

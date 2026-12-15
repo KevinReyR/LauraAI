@@ -91,6 +91,7 @@ export default function App() {
   const [token,setToken] = useState<string|null>(null);
   const [user,setUser] = useState<Staff|null>(null);
   const [view,setView] = useState<View>('inicio');
+  const [conversationTarget,setConversationTarget] = useState<string|null>(null);
   const [menuOpen,setMenuOpen] = useState(false);
   const api = useMemo(()=>client(token||''),[token]);
   if (!token || !user) return <Login onLogin={(nextToken,nextUser)=>{
@@ -130,8 +131,10 @@ export default function App() {
       </header>
       <main className="workspace" id="main-content">
         {view==='inicio' && <Dashboard api={api} />}
-        {view==='conversaciones' && <Conversations api={api} role={user.role} />}
-        {view==='contactos' && <Contacts api={api} role={user.role} />}
+        {view==='conversaciones' && <Conversations api={api} role={user.role}
+          initialConversationId={conversationTarget} />}
+        {view==='contactos' && <Contacts api={api} role={user.role}
+          onOpenConversation={id=>{setConversationTarget(id);setView('conversaciones')}} />}
         {view==='agenda' && <Agenda api={api} role={user.role} />}
         {view==='contenido' && <Content api={api} />}
         {view==='resultados' && <Results api={api} />}

@@ -8,9 +8,10 @@ type Conversation = {
 type Message = {id:string;direction:'inbound'|'outbound';kind:string;body:string;delivery_status:string;created_at:string};
 type Detail = {conversation:Conversation;messages:Message[]};
 
-export default function Conversations({api,role}:{api:Api;role:Role}) {
+export default function Conversations({api,role,initialConversationId}:{api:Api;role:Role;
+  initialConversationId?:string|null}) {
   const [items,setItems] = useState<Conversation[]>([]);
-  const [selected,setSelected] = useState<string|null>(null);
+  const [selected,setSelected] = useState<string|null>(initialConversationId??null);
   const [detail,setDetail] = useState<Detail|null>(null);
   const [query,setQuery] = useState('');
   const [filter,setFilter] = useState<'all'|'human'|'bot'>('all');

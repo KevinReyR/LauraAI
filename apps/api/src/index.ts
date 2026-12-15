@@ -23,6 +23,7 @@ import { v2CalendarRoutes } from './routes/v2-calendar.js';
 import { v2ReminderRoutes } from './routes/v2-reminders.js';
 import { v2OperationsRoutes } from './routes/v2-operations.js';
 import { dashboardRoutes } from './routes/dashboard.js';
+import { workspaceRoutes } from './routes/workspace.js';
 
 const app = Fastify({ logger: true, bodyLimit: 1024 * 1024, trustProxy: true });
 await app.register(cors, {
@@ -63,6 +64,7 @@ await app.register(v2CalendarRoutes, { prefix: '/api' });
 await app.register(v2ReminderRoutes, { prefix: '/api' });
 await app.register(v2OperationsRoutes, { prefix: '/api' });
 await app.register(dashboardRoutes, { prefix: '/api' });
+await app.register(workspaceRoutes, { prefix: '/api' });
 
 await mkdir(config.dataDir, { recursive: true });
 await redis.connect();

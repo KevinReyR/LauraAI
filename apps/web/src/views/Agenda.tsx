@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { CalendarBlank } from '@phosphor-icons/react';
 import type { Api, Role } from '../api';
 import HomeVisits from './HomeVisits';
+import AgendaCalendar from './AgendaCalendar';
 
 type Contact = {id:string;full_name:string;phone_e164:string};
 type Service = {id:string;name:string;duration_minutes:number;active:boolean};
@@ -9,7 +10,7 @@ type Location = {id:string;name:string};
 type Rule = {id:string;kind:'sede'|'domicilio';weekday:number;start_time:string;end_time:string;slot_minutes:number;capacity:number;location_id:string|null};
 type Slot = {rule_id:string;starts_at:string;capacity:number;used:number;location_id:string|null};
 type Appointment = {id:string;full_name:string;service_id:string|null;service_ids:string[]|null;
-  service_name:string|null;location_name:string|null;kind:string;starts_at:string;
+  service_name:string|null;location_name:string|null;location_id:string|null;kind:string;starts_at:string;
   ends_at:string;status:string;sync_state:string};
 type ExamQuote = {quoteId:string;appointmentVersion:string;items:Array<{id:string;name:string;priceCents:number}>;
   serviceTotalCents:number;travelFeeCents:number;totalCents:number;expiresInMinutes:number};
@@ -43,6 +44,7 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
   const [ruleCapacity,setRuleCapacity] = useState('1');
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
+  const [homeRevision,setHomeRevision] = useState(0);
   const canEdit = role==='administracion'||role==='recepcion';
 
   async function load() {
@@ -105,6 +107,23 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
     try {await api.post(`/appointments/${id}/cancel`,{});await load();setNotice('Cita cancelada.');}
     catch(cause) {setError((cause as Error).message);}
   }
+  function startReschedule(id:string) {
+    const item=appointments.find(value=>value.id===id);
+    if(!item)return;
+    setRescheduleId(id);setKind(item.kind as 'sede'|'domicilio');
+    setServiceId(item.service_id||'');
+    setLocationId(item.location_id||'');setSlotId('');
+    setDate(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Bogota',
+      year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(item.starts_at)));
+    window.setTimeout(()=>document.getElementById('agenda-booking-form')?.scrollIntoView({behavior:'smooth'}),0);
+  }
+  function startExams(id:string) {
+    const item=appointments.find(value=>value.id===id);
+    if(!item)return;
+    setEditExamsId(id);setSelectedExamIds(item.service_ids?.length?item.service_ids:
+      item.service_id?[item.service_id]:[]);setExamQuote(null);
+    window.setTimeout(()=>document.getElementById('agenda-exams-form')?.scrollIntoView({behavior:'smooth'}),0);
+  }
   async function quoteExams(event:FormEvent){
     event.preventDefault();setError('');setNotice('');setExamQuote(null);
     if(!editExamsId)return;
@@ -128,13 +147,20 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
 
   return <div className="stack gap-lg">
     <div className="intro-row"><p>La agenda del sistema define los cupos. Google Calendar refleja los cambios y muestra el estado de sincronización.</p><span className="subtle-badge">Zona horaria: Bogotá</span></div>
-    <section className="panel padded">
+    <AgendaCalendar api={api} role={role} onReschedule={startReschedule} onExams={startExams}
+      canChangeExams={id=>{const item=appointments.find(value=>value.id===id);
+        return Boolean(item?.service_id&&examIds.includes(item.service_id));}}
+      onCancel={async id=>{await api.post(`/appointments/${id}/cancel`,{});
+        await load();setNotice('Cita cancelada.');}}
+      onChanged={async()=>{await load();setHomeRevision(value=>value+1);}} />
+    <details className="panel padded agenda-list-details"><summary>Ver lista de citas e historial reciente</summary>
+    <section>
       <div className="panel-heading"><div><p className="eyebrow">Próximas</p><h2>Citas y domicilios</h2></div><span className="count">{appointments.filter(a=>a.status==='confirmed').length}</span></div>
       {!appointments.length?<div className="agenda-empty"><CalendarBlankIcon /><strong>Aún no hay citas registradas</strong><p>Cuando confirmes una cita o domicilio, aparecerá aquí con el estado de sincronización.</p></div>:<div className="table-wrap"><table><thead><tr><th>Paciente</th><th>Servicio</th><th>Tipo</th><th>Horario</th><th>Calendar</th><th></th></tr></thead><tbody>
         {appointments.map(item=><tr key={item.id} className={item.status==='cancelled'?'dimmed':''}><td><strong>{item.full_name}</strong></td><td>{item.service_name||'Sin especificar'}</td><td>{item.kind==='sede'?item.location_name||'Sede':'Domicilio'}</td><td>{showDate(item.starts_at)}<small>{item.status==='cancelled'?'Cancelada':'Confirmada'}</small></td><td><span className={`tiny-status ${item.sync_state==='synced'?'ok':'pending'}`}>{item.sync_state}</span></td><td>{canEdit&&item.status==='confirmed'&&<div className="row gap-sm"><button className="text-button" onClick={()=>{setRescheduleId(item.id);setKind(item.kind as 'sede'|'domicilio');setServiceId(item.service_id||'');window.scrollTo({top:0,behavior:'smooth'})}}>Mover</button>{item.service_id&&examIds.includes(item.service_id)&&<button className="text-button" onClick={()=>{setEditExamsId(item.id);setSelectedExamIds(item.service_ids?.length?item.service_ids:[item.service_id!]);setExamQuote(null);}}>Exámenes</button>}<button className="text-button danger" onClick={()=>cancel(item.id)}>Cancelar</button></div>}</td></tr>)}
       </tbody></table></div>}
-    </section>
-    {canEdit&&editExamsId&&<section className="panel padded stack gap-md">
+    </section></details>
+    {canEdit&&editExamsId&&<section id="agenda-exams-form" className="panel padded stack gap-md">
       <div className="panel-heading"><div><p className="eyebrow">Cambio confirmado</p>
         <h2>Exámenes de la cita</h2></div></div>
       <p>Conserva el examen principal. La franja debe alcanzar para todos los exámenes.</p>
@@ -161,7 +187,7 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
       </div>}
     </section>}
     {canEdit && <div className="two-column agenda-forms">
-      <section className="panel padded">
+      <section id="agenda-booking-form" className="panel padded">
         <div className="panel-heading"><div><p className="eyebrow">Operación</p><h2>{rescheduleId?'Reprogramar cita':'Reservar horario'}</h2></div></div>
         <form className="stack gap-md" onSubmit={book}>
           {!rescheduleId&&<label>Contacto<select value={contactId} onChange={e=>setContactId(e.target.value)} required><option value="">Selecciona</option>{contacts.map(c=><option key={c.id} value={c.id}>{c.full_name} · {c.phone_e164}</option>)}</select></label>}
@@ -183,7 +209,7 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
         <div className="rule-list">{rules.map(rule=><div key={rule.id} className="rule-row"><strong>{rule.kind==='sede'?'Sede':'Domicilio'} · {weekdays[rule.weekday]}</strong><span>{rule.start_time.slice(0,5)}–{rule.end_time.slice(0,5)} · {rule.capacity} cupo(s)</span></div>)}</div>
       </section>
     </div>}
-    <HomeVisits api={api} role={role} contacts={contacts} services={services} />
+    <HomeVisits key={homeRevision} api={api} role={role} contacts={contacts} services={services} />
     {notice&&<p className="success" role="status">{notice}</p>}
     {error&&<p className="error" role="alert">{error}</p>}
   </div>;
