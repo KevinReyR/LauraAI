@@ -25,3 +25,7 @@ Los nuevos endpoints son `GET /api/contact-directory` y `GET /api/contacts/:id/o
 ## Verificación
 
 `npm run typecheck`, `npm run build -w @sainsa/web` y `npm run test:v2:local`. Las pruebas de integración incluyen agrupación de visitas, filtros, etiquetas y acceso por rol.
+
+## Despliegue del 15 de diciembre de 2026
+
+El commit `c5a0bf3` se publicó en GitHub. La API se reconstruyó en `/opt/sainsa-v2-prod` y el panel se publicó mediante Netlify Drop. La API pública respondió 200 en `/api/health`; el HTML público sirvió `index-DEfAjt0I.js` e `index-BBCa7jiD.css`. Con una sesión administrativa temporal se verificó que `/api/agenda/calendar` y `/api/contact-directory` respondieron 200 en producción; la sesión se eliminó. La clave SSH temporal también se retiró. No se realizó una prueba de las acciones de cancelación o asignación sobre citas reales.
