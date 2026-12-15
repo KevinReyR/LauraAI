@@ -330,6 +330,13 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         if (matchedService.rowCount&&!(catalogAmbiguous&&
           !/\b(y|mas|tambien)\b|,|\+/.test(input))) {
           const ids=matchedService.rows.map(row=>row.id);
+          await client.query(`INSERT INTO v2_exam_consultations(message_id,service_id)
+            SELECT $1,e.service_id FROM v2_exams e JOIN services s ON s.id=e.service_id
+            WHERE e.service_id=ANY($2::uuid[]) AND
+              (position(lower(s.name) in $3)>0 OR EXISTS(
+                SELECT 1 FROM v2_exam_synonyms y WHERE y.exam_id=e.service_id
+                  AND position(lower(y.synonym) in $3)>0))
+            ON CONFLICT DO NOTHING`,[id,ids,input]);
           selectedServices=/\b(quita|quitale|elimina|sin)\b/.test(input)
             ? selectedServices.filter(item=>!ids.includes(item))
             : /\b(tambien|ademas|agrega|agregale|anade|anadele|y el|y la)\b/.test(input)

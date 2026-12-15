@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { ArrowRight, BookOpen, CalendarBlank, ChartBar, ChatCircleDots, ClipboardText, FilePdf, List, Plugs, ShieldCheck, SignOut, UserGear, Users, X } from '@phosphor-icons/react';
+import { ArrowRight, BookOpen, CalendarBlank, ChartBar, ChatCircleDots, ClipboardText, FilePdf, House, List, Plugs, ShieldCheck, SignOut, UserGear, Users, X } from '@phosphor-icons/react';
 import { client, request, type Role, type Staff } from './api';
 import Conversations from './views/Conversations';
 import Contacts from './views/Contacts';
@@ -8,15 +8,18 @@ import Content from './views/Content';
 import Results from './views/Results';
 import Admin from './views/Admin';
 import Operations from './views/Operations';
+import Dashboard from './views/Dashboard';
 
-type View = 'conversaciones'|'contactos'|'agenda'|'contenido'|'resultados'|'integraciones'|'usuarios'|'auditoria'|'reportes';
+type View = 'inicio'|'conversaciones'|'contactos'|'agenda'|'contenido'|'resultados'|'integraciones'|'usuarios'|'auditoria'|'reportes';
 const labels: Record<View,string> = {
+  inicio: 'Inicio',
   conversaciones: 'Conversaciones', contactos: 'Contactos', agenda: 'Agenda',
   contenido: 'Contenido', resultados: 'Resultados', integraciones: 'Integraciones', usuarios: 'Usuarios',
   auditoria: 'Auditoría', reportes: 'Reportes'
 };
-const icons = {conversaciones:ChatCircleDots,contactos:Users,agenda:CalendarBlank,contenido:BookOpen,resultados:FilePdf,integraciones:Plugs,usuarios:UserGear,auditoria:ClipboardText,reportes:ChartBar};
+const icons = {inicio:House,conversaciones:ChatCircleDots,contactos:Users,agenda:CalendarBlank,contenido:BookOpen,resultados:FilePdf,integraciones:Plugs,usuarios:UserGear,auditoria:ClipboardText,reportes:ChartBar};
 const descriptions: Record<View,string> = {
+  inicio:'Un vistazo a las conversaciones, citas y actividad del equipo.',
   conversaciones:'Atiende mensajes y coordina la intervención humana.',
   contactos:'Consulta pacientes, autorizaciones y seguimiento.',
   agenda:'Gestiona citas en sede y servicios a domicilio.',
@@ -28,7 +31,7 @@ const descriptions: Record<View,string> = {
   reportes:'Consulta el estado de la operación.'
 };
 const navigationGroups: {label:string;items:View[]}[] = [
-  {label:'OPERACIÓN',items:['conversaciones','agenda','contactos','resultados']},
+  {label:'OPERACIÓN',items:['inicio','conversaciones','agenda','contactos','resultados']},
   {label:'ADMINISTRACIÓN',items:['contenido','integraciones','usuarios','auditoria','reportes']}
 ];
 
@@ -87,12 +90,12 @@ function Login({ onLogin }: {onLogin:(token:string,user:Staff)=>void}) {
 export default function App() {
   const [token,setToken] = useState<string|null>(null);
   const [user,setUser] = useState<Staff|null>(null);
-  const [view,setView] = useState<View>('conversaciones');
+  const [view,setView] = useState<View>('inicio');
   const [menuOpen,setMenuOpen] = useState(false);
   const api = useMemo(()=>client(token||''),[token]);
   if (!token || !user) return <Login onLogin={(nextToken,nextUser)=>{
     setToken(nextToken); setUser(nextUser);
-    setView(nextUser.role === 'gerencia' ? 'reportes' : 'conversaciones');
+    setView('inicio');
   }} />;
   const navigation = (Object.keys(labels) as View[]).filter(item => allowed(item,user.role));
   async function logout() {
@@ -126,6 +129,7 @@ export default function App() {
         <div className="topbar-title"><div className="breadcrumb">Portal de gestión <span>/</span> {labels[view]}</div><h1>{labels[view]}</h1><p>{descriptions[view]}</p></div>
       </header>
       <main className="workspace" id="main-content">
+        {view==='inicio' && <Dashboard api={api} />}
         {view==='conversaciones' && <Conversations api={api} role={user.role} />}
         {view==='contactos' && <Contacts api={api} role={user.role} />}
         {view==='agenda' && <Agenda api={api} role={user.role} />}

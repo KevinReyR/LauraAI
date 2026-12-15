@@ -17,13 +17,14 @@ const {v2ReminderRoutes,APPOINTMENT_REMINDER_TEXT}=await import('../apps/api/src
 const {v2ResultRoutes}=await import('../apps/api/src/routes/v2-results.js');
 const {v2CalendarRoutes}=await import('../apps/api/src/routes/v2-calendar.js');
 const {v2OperationsRoutes}=await import('../apps/api/src/routes/v2-operations.js');
+const {dashboardRoutes}=await import('../apps/api/src/routes/dashboard.js');
 const {contentRoutes}=await import('../apps/api/src/routes/content.js');
 const app=Fastify();
 app.setErrorHandler((error,_request,reply)=>reply.code((error as {statusCode?:number}).statusCode??500)
   .send({error:error.message}));
 for(const route of [v2Routes,v2OrchestratorRoutes,v2BookingRoutes,v2KnowledgeRoutes,
   v2CommercialRoutes,v2ReminderRoutes,v2ResultRoutes,v2CalendarRoutes,v2OperationsRoutes,
-  contentRoutes,appointmentRoutes]) await app.register(route,{prefix:'/api'});
+  contentRoutes,appointmentRoutes,dashboardRoutes]) await app.register(route,{prefix:'/api'});
 const headers={'x-workflow-secret':process.env.WORKFLOW_SECRET!};
 const post=(path:string,payload:unknown)=>app.inject({method:'POST',url:`/api/integration/v2${path}`,
   headers,payload});
@@ -336,6 +337,9 @@ try {
   const quoted=await processMessage('¿Cuánto cuesta Hemograma y Glucosa?');
   assert.match(quoted.result.response,/valor total/i);
   assert.match(quoted.result.response,/37\.000/);
+  const consultations=await db.query<{service_id:string}>(`SELECT service_id FROM v2_exam_consultations
+    WHERE message_id=$1 ORDER BY service_id`,[quoted.message.messageId]);
+  assert.deepEqual(consultations.rows.map(row=>row.service_id).sort(),[service,glucose].sort());
   const more=await processMessage('Agrégale Creatinina');
   assert.match(more.result.response,/51\.000/);
   const remove=await processMessage('Quítale Creatinina');
@@ -900,6 +904,30 @@ try {
     (email,display_name,role,password_hash) VALUES('admin@test.invalid','Administración ficticia',
       'administracion','unused') RETURNING id`)).rows[0]!.id;
   const adminSession=await createSession(admin);
+  const dashboard=await app.inject({method:'GET',url:'/api/dashboard?days=7',
+    headers:{authorization:`Bearer ${adminSession}`}});
+  assert.equal(dashboard.statusCode,200,dashboard.body);
+  assert.equal(dashboard.json().daily.length,7);
+  assert.ok(dashboard.json().metrics.conversations>0);
+  assert.ok(dashboard.json().topExams.some((item:{serviceId:string})=>item.serviceId===service));
+  assert.ok(dashboard.json().upcoming.every((item:Record<string,unknown>)=>!('phone_e164' in item)));
+  const dashboardMonth=await app.inject({method:'GET',url:'/api/dashboard?days=30',
+    headers:{authorization:`Bearer ${adminSession}`}});
+  assert.equal(dashboardMonth.statusCode,200,dashboardMonth.body);
+  assert.equal(dashboardMonth.json().daily.length,30);
+  const invalidDashboard=await app.inject({method:'GET',url:'/api/dashboard?days=365',
+    headers:{authorization:`Bearer ${adminSession}`}});
+  assert.equal(invalidDashboard.statusCode,400);
+  const guestDashboard=await app.inject({method:'GET',url:'/api/dashboard'});
+  assert.equal(guestDashboard.statusCode,401);
+  const manager=(await db.query<{id:string}>(`INSERT INTO staff_users
+    (email,display_name,role,password_hash) VALUES($1,'Gerencia ficticia','gerencia','unused')
+    RETURNING id`,[`manager-${randomUUID()}@test.invalid`])).rows[0]!.id;
+  const managerSession=await createSession(manager);
+  const managerDashboard=await app.inject({method:'GET',url:'/api/dashboard',
+    headers:{authorization:`Bearer ${managerSession}`}});
+  assert.equal(managerDashboard.statusCode,200,managerDashboard.body);
+  assert.deepEqual(managerDashboard.json().upcoming,dashboard.json().upcoming);
   const draft=await app.inject({method:'POST',url:'/api/knowledge',
     headers:{authorization:`Bearer ${adminSession}`},payload:{title:'Preparación ficticia',
       body:'Preparación aprobada de prueba.',category:'preparation'}});

@@ -116,6 +116,64 @@ textarea { line-height: 1.55; }
 .empty-state p { color: var(--muted); }
 .report-placeholder { background: white; border: 1px solid var(--line); border-radius: var(--radius); }
 .report-placeholder > svg { color: var(--blue); margin-bottom: 1rem; }
+
+/* Home dashboard */
+.dashboard { display: flex; flex-direction: column; gap: 1.15rem; }
+.dash-intro { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.dash-intro-title { display: flex; align-items: center; gap: .95rem; }
+.dash-heart { width: 51px; height: 51px; flex: none; display: grid; place-items: center; border-radius: 14px; color: #0ba987; background: linear-gradient(135deg,#e9f9f4,#d5f3e9); }
+.dash-intro h2 { margin: 0; font-size: 1.48rem; letter-spacing: -.035em; }
+.dash-intro p { margin: .16rem 0 0; color: var(--ink-soft); font-size: .78rem; }
+.dash-period { display: inline-flex; gap: .25rem; padding: .25rem; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.dash-period button { border: 0; border-radius: 7px; background: transparent; color: var(--ink-soft); padding: .53rem .78rem; font-size: .73rem; font-weight: 700; }
+.dash-period button.active { background: #dff3ec; color: #087d67; }
+.dash-period-caption { margin: -.4rem 0 0; font-size: .69rem; color: var(--muted); }
+.dash-loading { padding: 3rem; text-align: center; color: var(--ink-soft); }
+.dash-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .85rem; }
+.dash-metric { min-width: 0; min-height: 104px; display: flex; gap: .8rem; align-items: flex-start; padding: 1rem; border: 1px solid #dce9f0; border-radius: 12px; box-shadow: 0 3px 13px #19426709; }
+.dash-metric.blue { background: linear-gradient(130deg,#f4f9fd,#deeffe); }
+.dash-metric.mint { background: linear-gradient(130deg,#f4fcf8,#ddf5ec); }
+.dash-metric-icon { display: grid; place-items: center; flex: none; width: 43px; height: 43px; border-radius: 11px; }
+.dash-metric.blue .dash-metric-icon { background: #e0effc; color: #1457a3; }
+.dash-metric.mint .dash-metric-icon { background: #d9f4e9; color: #08a783; }
+.dash-metric p { margin: .1rem 0 .24rem; font-size: .71rem; font-weight: 700; line-height: 1.2; }
+.dash-metric strong { display: block; font-size: clamp(1.25rem,2vw,1.85rem); line-height: 1.12; letter-spacing: -.04em; color: #112e4d; white-space: nowrap; }
+.dash-metric small { display: block; margin-top: .4rem; font-size: .62rem; line-height: 1.25; }
+.dash-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
+.dash-panel { min-width: 0; min-height: 265px; padding: 1.05rem 1.2rem 1.2rem; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 16px #1a40550a; }
+.dash-panel-heading { display: flex; align-items: center; gap: .55rem; min-height: 30px; margin-bottom: .9rem; color: #0da987; }
+.dash-panel-heading h3 { margin: 0; color: var(--ink); font-size: .92rem; }
+.dash-chart-wrap { position: relative; }
+.dash-line-chart { display: block; width: 100%; max-height: 230px; }
+.dash-axis-label { fill: #657c8b; font: 11px 'DM Sans',sans-serif; }
+.dash-chart-empty { position: absolute; top: 42%; left: 0; right: 0; text-align: center; color: var(--muted); font-size: .73rem; }
+.dash-mode-body { display: flex; align-items: center; justify-content: center; gap: clamp(1rem,3vw,3rem); min-height: 205px; }
+.dash-donut { width: min(188px,42%); aspect-ratio: 1; flex: none; display: grid; place-items: center; border-radius: 50%; background: conic-gradient(#0ab795 0 var(--bot-share),#14569b var(--bot-share) 100%); }
+.dash-donut > div { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 73%; aspect-ratio: 1; border-radius: 50%; background: #fff; text-align: center; }
+.dash-donut strong { font-size: 1.5rem; line-height: 1; }
+.dash-donut span { margin-top: .32rem; font-size: .68rem; color: var(--ink-soft); }
+.dash-legend { display: flex; flex-direction: column; gap: .85rem; }
+.dash-legend p { position: relative; margin: 0; padding-left: 1.2rem; font-size: .73rem; }
+.dash-legend strong,.dash-legend small { display: block; }
+.dash-legend small { margin-top: .22rem; font-size: .67rem; }
+.dash-legend-dot { position: absolute; left: 0; top: .1rem; width: 11px; height: 11px; border-radius: 50%; }
+.dash-legend-dot.bot { background: #0ab795; }.dash-legend-dot.human { background: #14569b; }
+.dash-see-all { margin-left: auto; padding: .2rem 0; border: 0; background: transparent; color: #0b9f81; font-size: .7rem; font-weight: 700; text-decoration: underline; }
+.dash-table-wrap { overflow: auto; max-height: 380px; }
+.dash-table { min-width: 590px; }
+.dash-table th { font-size: .61rem; background: #f3f7fa; }.dash-table td { font-size: .69rem; }
+.dash-table td:first-child { font-weight: 700; }
+.dash-kind { display: inline-block; padding: .24rem .44rem; border-radius: 6px; background: #eaf6f1; color: #147864; font-size: .62rem; font-weight: 700; }
+.dash-exams { display: flex; flex-direction: column; gap: .94rem; padding: .7rem .15rem .5rem; }
+.dash-exam { display: grid; grid-template-columns: minmax(115px,1.1fr) minmax(70px,1.4fr) 36px; gap: .6rem; align-items: center; font-size: .7rem; }
+.dash-exam > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dash-exam > strong { text-align: right; font-size: .7rem; }
+.dash-bar-track { height: 13px; border-radius: 5px; background: #edf5f3; overflow: hidden; }
+.dash-bar-track span { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg,#35c9ad,#08ac88); }
+.dash-empty { display: grid; place-items: center; min-height: 165px; margin: 0; color: var(--muted); font-size: .73rem; text-align: center; }
+@media(max-width:1200px){.dash-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){.dash-grid{grid-template-columns:1fr}}
+@media(max-width:560px){.dash-intro{align-items:flex-start;flex-direction:column}.dash-metrics{gap:.55rem}.dash-metric{min-height:125px;flex-direction:column;padding:.8rem}.dash-metric strong{font-size:1.28rem}.dash-metric small{font-size:.58rem}.dash-panel{padding:1rem}.dash-mode-body{gap:.9rem}.dash-donut{width:43%}.dash-legend p{font-size:.65rem}}
 .list-row, .thread { border-top-color: #eaf0f4; color: var(--ink); }
 .list-row:hover, .list-row.selected, .thread:hover, .thread.selected { background: #f0f6fc; }
 .list-row strong, .thread-title { color: var(--ink); }
