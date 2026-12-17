@@ -447,9 +447,17 @@ const dispatcher=[schedule('V2 Dispatcher Schedule',-900,0),
     'whatsapp.result.notice','whatsapp.document','calendar.upsert','calendar.delete',
     'knowledge.reindex','staff.notification','conversation.handoff']);
     return $input.all().filter(item=>!known.has(item.json.kind));`),
-  wa('Send V2 Text',{operation:'send',messageType:'text',
-    recipientPhoneNumber:expr('$json.payload.to'),
-    textBody:expr("$json.payload.text || 'Tu cita con SAINSA IPS ha sido actualizada. Consulta este chat para más información.'")},20,-480),
+  node('Send V2 Text','n8n-nodes-base.httpRequest',4.2,20,-480,{
+    method:'POST',url:expr("'https://graph.facebook.com/v24.0/' + $env.SAINSA_WA_PHONE_ID + '/messages'"),
+    authentication:'predefinedCredentialType',nodeCredentialType:'whatsAppApi',
+    sendBody:true,specifyBody:'json',
+    jsonBody:expr(`JSON.stringify({messaging_product:'whatsapp',
+      to:$json.payload.to.startsWith('+')?$json.payload.to.slice(1):$json.payload.to,
+      type:'text',text:{body:$json.payload.text ||
+        'Tu cita con SAINSA IPS ha sido actualizada. Consulta este chat para más información.'} })`),
+    options:{}},
+    {credentials:{whatsAppApi:{id:'S9LY8NpylUyaqcPm',name:'WhatsApp account'}},
+      onError:'continueRegularOutput'}),
   node('Send V2 Hour Buttons','n8n-nodes-base.httpRequest',4.2,20,-600,{
     method:'POST',url:expr("'https://graph.facebook.com/v24.0/' + $env.SAINSA_WA_PHONE_ID + '/messages'"),
     authentication:'predefinedCredentialType',nodeCredentialType:'whatsAppApi',

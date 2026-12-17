@@ -262,19 +262,21 @@
     {
       "id": "cbaa92df-c696-4bf3-a4a2-62493e3d8253",
       "name": "Send V2 Text",
-      "type": "n8n-nodes-base.whatsApp",
-      "typeVersion": 1.1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
         20,
         -480
       ],
       "parameters": {
-        "resource": "message",
-        "phoneNumberId": "={{ $env.SAINSA_WA_PHONE_ID }}",
-        "operation": "send",
-        "messageType": "text",
-        "recipientPhoneNumber": "={{ $json.payload.to }}",
-        "textBody": "={{ $json.payload.text || 'Tu cita con SAINSA IPS ha sido actualizada. Consulta este chat para más información.' }}"
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v24.0/' + $env.SAINSA_WA_PHONE_ID + '/messages' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({messaging_product:'whatsapp',\n      to:$json.payload.to.startsWith('+')?$json.payload.to.slice(1):$json.payload.to,\n      type:'text',text:{body:$json.payload.text ||\n        'Tu cita con SAINSA IPS ha sido actualizada. Consulta este chat para más información.'} }) }}",
+        "options": {}
       },
       "credentials": {
         "whatsAppApi": {

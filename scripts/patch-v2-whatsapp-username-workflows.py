@@ -6,8 +6,11 @@ import sys
 from pathlib import Path
 
 TARGETS = {
-    "SAINSA | WhatsApp Gateway | V2": ("Normalize Individual Events", "jsCode"),
-    "SAINSA | Outbox Event Dispatcher | V2": ("Send V2 Hour Buttons", "jsonBody"),
+    "SAINSA | WhatsApp Gateway | V2": (("Normalize Individual Events", "jsCode"),),
+    "SAINSA | Outbox Event Dispatcher | V2": (
+        ("Send V2 Hour Buttons", "jsonBody"),
+        ("Send V2 Text", "parameters"),
+    ),
 }
 
 
@@ -22,23 +25,34 @@ def main() -> None:
     flow = exported[0]
     if flow["name"] not in TARGETS:
         raise SystemExit("unexpected workflow")
-    node_name, field = TARGETS[flow["name"]]
-    current = [node for node in flow["nodes"] if node["name"] == node_name]
-    desired = [node for node in source["nodes"] if node["name"] == node_name]
-    if len(current) != 1 or len(desired) != 1 or current[0]["type"] != desired[0]["type"]:
-        raise SystemExit("node missing or changed type")
-    before = current[0]["parameters"].get(field)
-    after = desired[0]["parameters"].get(field)
-    if not isinstance(before, str) or not isinstance(after, str):
-        raise SystemExit("node parameter missing")
-    if node_name == "Normalize Individual Events" and "message.from||''" not in before:
-        raise SystemExit("live normalizer differs from reviewed version")
-    if node_name == "Send V2 Hour Buttons" and "payload.to.replace(/\\D/g,'')" not in before:
-        raise SystemExit("live button sender differs from reviewed version")
-    current[0]["parameters"][field] = after
+    for node_name, field in TARGETS[flow["name"]]:
+        current = [node for node in flow["nodes"] if node["name"] == node_name]
+        desired = [node for node in source["nodes"] if node["name"] == node_name]
+        if len(current) != 1 or len(desired) != 1:
+            raise SystemExit("node missing")
+        before_node, after_node = current[0], desired[0]
+        if node_name == "Send V2 Text":
+            if before_node["type"] != "n8n-nodes-base.whatsApp":
+                raise SystemExit("live text sender differs from reviewed version")
+            if after_node["type"] != "n8n-nodes-base.httpRequest":
+                raise SystemExit("source text sender is not HTTP")
+            before_node.update({key: after_node[key] for key in
+                ("type", "typeVersion", "parameters", "credentials", "onError")})
+            continue
+        if before_node["type"] != after_node["type"]:
+            raise SystemExit("node type differs")
+        before = before_node["parameters"].get(field)
+        after = after_node["parameters"].get(field)
+        if not isinstance(before, str) or not isinstance(after, str):
+            raise SystemExit("node parameter missing")
+        if node_name == "Normalize Individual Events" and "message.from||''" not in before and "message.from_user_id" not in before:
+            raise SystemExit("live normalizer differs from reviewed version")
+        if node_name == "Send V2 Hour Buttons" and "payload.to.replace(/\\D/g,'')" not in before and "payload.to.startsWith('+')" not in before:
+            raise SystemExit("live button sender differs from reviewed version")
+        before_node["parameters"][field] = after
     flow["active"] = False
     output_path.write_text(json.dumps(exported, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"Patched {flow['id']}: {node_name}")
+    print(f"Patched {flow['id']}: {', '.join(name for name, _ in TARGETS[flow['name']])}")
 
 
 if __name__ == "__main__":
