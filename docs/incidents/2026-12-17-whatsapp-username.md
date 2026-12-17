@@ -23,3 +23,7 @@ Dos mensajes entraron al trigger de n8n, pero el nodo `Normalize Individual Even
 ## Seguimiento
 
 Comprobar con el siguiente mensaje de un contacto que use nombre de usuario que WF-01 guarda el texto, WF-02 genera una respuesta y Meta confirma `delivered` o `read`. Vigilar los eventos `failed` de WhatsApp, que pueden aparecer después de una respuesta HTTP exitosa de Meta.
+
+## Seguimiento de WF-11
+
+Se actualizaron los tres emisores restantes: recordatorio de cita, aviso de resultados y PDF protegido. Cada solicitud usa `recipient` para un identificador de usuario y `to` para celular. El PDF se carga a Meta antes de enviar el documento por su ID. La API encola recordatorios con el celular disponible o el identificador de usuario y exige celular confirmado para la entrega de resultados. Pasaron la validación de los 14 flujos y las pruebas de integración V2. WF-11 quedó publicado y activo con 35 nodos; la API de producción respondió HTTP 200. Falta una cita elegible para observar un recordatorio real y la función de resultados permanece desactivada hasta disponer de su plantilla aprobada.
