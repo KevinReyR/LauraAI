@@ -30,6 +30,7 @@ const dashboardPath = fileURLToPath(new URL('../../../db/013_v2_dashboard.sql', 
 await db.query(await readFile(dashboardPath, 'utf8'));
 const whatsappIdsPath = fileURLToPath(new URL('../../../db/014_whatsapp_user_ids.sql', import.meta.url));
 await db.query(await readFile(whatsappIdsPath, 'utf8'));
+await db.query(await readFile(new URL('../../../db/015_maps.sql',import.meta.url),'utf8'));
 
 const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
 const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;

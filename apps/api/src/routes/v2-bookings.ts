@@ -1,3 +1,4 @@
+import {resolveZone} from './maps.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { randomInt, randomUUID } from 'node:crypto';
 import { db } from '../db.js';
@@ -30,7 +31,7 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
     const serviceId=body.serviceId?uuid(body.serviceId):null;
     const locationId=body.locationId?uuid(body.locationId):null;
     const address=body.address?text(body.address,300):null;
-    const coverageZoneId=body.coverageZoneId?uuid(body.coverageZoneId):null;
+    const coverageZoneId=(address?(await resolveZone(address))?.zoneId:null)??(body.coverageZoneId?uuid(body.coverageZoneId):null);
     const person=await db.query<{id:string;mode:string}>(`SELECT c.id,v.mode FROM contacts c
       JOIN conversations v ON v.contact_id=c.id WHERE (c.phone_e164=$1 OR c.whatsapp_user_id=$1) AND v.id=$2`,[mobile,conversationId]);
     if (!person.rowCount||person.rows[0]!.mode!=='bot') throw new ApiError(409,'Conversación no disponible');
@@ -104,6 +105,10 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
         return {id:offer.fulfilled_appointment_id,duplicate:true,rescheduled:Boolean(offer.appointment_id)};
       }
       if (offer.mode!=='bot') throw new ApiError(409,'Conversación en atención humana');
+      if(offer.kind==='domicilio'&&(await client.query('SELECT 1 FROM coverage_maps WHERE published LIMIT 1')).rowCount){
+        const ok=await client.query('SELECT 1 FROM appointment_offers o JOIN v2_coverage_zones z ON z.id=o.coverage_zone_id WHERE o.id=$1 AND z.active AND z.map_revision IS NOT NULL',[offer.id]);
+        if(!ok.rowCount)throw new ApiError(409,'La cobertura cambió. Solicita nuevos horarios');
+      }
       let appointmentId:string;
       if (offer.appointment_id) {
         const existing=await client.query(`SELECT id FROM appointments WHERE id=$1 AND contact_id=$2
@@ -148,7 +153,7 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
     const mobile=whatsappRecipient(body?.phone),ruleId=uuid(body?.ruleId);
     const startsAt=text(body?.startsAt,40),version=text(body?.expectedVersion,60);
     const address=body.address?text(body.address,300):null;
-    const zoneId=body.coverageZoneId?uuid(body.coverageZoneId):null;
+    const zoneId=(address?(await resolveZone(address))?.zoneId:null)??(body.coverageZoneId?uuid(body.coverageZoneId):null);
     const quoteId=uuid(body.quoteId);
     if(body.confirmed!==true||!Number.isSafeInteger(body.confirmedTotalCents)||
       Number(body.confirmedTotalCents)<0) throw new ApiError(400,'Confirma el cambio y el total');

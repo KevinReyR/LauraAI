@@ -38,6 +38,7 @@ services:
       dockerfile: deploy/Dockerfile.api
     restart: unless-stopped
     environment:
+      GEOAPIFY_KEY: ${GEOAPIFY_KEY:-}
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3000

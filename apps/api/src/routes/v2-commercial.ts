@@ -1,3 +1,4 @@
+import {live,locate,match} from './maps.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { db } from '../db.js';
 import { ApiError, whatsappRecipient, requireStaff, requireWorkflow, text, uuid } from '../security.js';
@@ -133,6 +134,7 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
 
   app.put('/v2/content/coverage-zones',async request=>{
     const actor=await requireStaff(request,['administracion']);
+    if(await live()) throw new ApiError(409,"Usa el mapa de Cobertura");
     const body=request.body as {municipality?:unknown;neighborhood?:unknown;
       feeCents?:unknown;active?:unknown};
     const municipality=text(body?.municipality,100),neighborhood=text(body?.neighborhood,100);
@@ -156,8 +158,11 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
     const body=request.body as {quoteId?:unknown;phone?:unknown;municipality?:unknown;
       neighborhood?:unknown;address?:unknown};
     const quoteId=uuid(body?.quoteId),mobile=whatsappRecipient(body?.phone);
-    const municipality=text(body?.municipality,100),neighborhood=text(body?.neighborhood,100);
+    const plan=await live();
+    const municipality=text(body?.municipality,100),neighborhood=plan?'':text(body?.neighborhood,100);
     const address=text(body?.address,300);
+    const point=plan?await locate(address+', '+municipality):null;
+    const resolved=plan&&point?match(plan,point):null;
     const client=await db.connect();
     try{
       await client.query('BEGIN');
@@ -170,8 +175,8 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
       if(!quote.rowCount) throw new ApiError(409,'Cotización domiciliaria no disponible');
       const zone=await client.query<{id:string;fee_cents:string}>(
         `SELECT id,fee_cents::text FROM v2_coverage_zones
-         WHERE lower(municipality)=lower($1) AND lower(neighborhood)=lower($2)
-           AND active=true`,[municipality,neighborhood]
+         WHERE (($3 AND id=$4) OR (NOT $3 AND lower(municipality)=lower($1) AND lower(neighborhood)=lower($2)))
+           AND active=true`,[municipality,neighborhood,!!plan,resolved?.zoneId??null]
       );
       if(!zone.rowCount) {
         await client.query(

@@ -23,6 +23,7 @@ import { v2CalendarRoutes } from './routes/v2-calendar.js';
 import { v2ReminderRoutes } from './routes/v2-reminders.js';
 import { v2OperationsRoutes } from './routes/v2-operations.js';
 import { dashboardRoutes } from './routes/dashboard.js';
+import { mapRoutes } from './routes/maps.js';
 import { workspaceRoutes } from './routes/workspace.js';
 
 const app = Fastify({ logger: true, bodyLimit: 1024 * 1024, trustProxy: true });
@@ -46,6 +47,7 @@ app.get('/api/health', async () => {
   return { ok: true };
 });
 
+await app.register(mapRoutes,{prefix:'/api'});
 await app.register(authRoutes, { prefix: '/api' });
 await app.register(contactRoutes, { prefix: '/api' });
 await app.register(conversationRoutes, { prefix: '/api' });

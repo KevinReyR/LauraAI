@@ -3,6 +3,7 @@ import { ArrowRight, BookOpen, CalendarBlank, ChartBar, ChatCircleDots, Clipboar
 import { client, request, type Role, type Staff } from './api';
 import Conversations from './views/Conversations';
 import Contacts from './views/Contacts';
+import Coverage from './views/Coverage';
 import Agenda from './views/Agenda';
 import Content from './views/Content';
 import Results from './views/Results';
@@ -10,18 +11,19 @@ import Admin from './views/Admin';
 import Operations from './views/Operations';
 import Dashboard from './views/Dashboard';
 
-type View = 'inicio'|'conversaciones'|'contactos'|'agenda'|'contenido'|'resultados'|'integraciones'|'usuarios'|'auditoria'|'reportes';
+type View = 'inicio'|'conversaciones'|'contactos'|'agenda'|'cobertura'|'contenido'|'resultados'|'integraciones'|'usuarios'|'auditoria'|'reportes';
 const labels: Record<View,string> = {
   inicio: 'Inicio',
-  conversaciones: 'Conversaciones', contactos: 'Contactos', agenda: 'Agenda',
+  conversaciones: 'Conversaciones', contactos: 'Contactos', agenda: 'Agenda', cobertura:'Cobertura',
   contenido: 'Contenido', resultados: 'Resultados', integraciones: 'Integraciones', usuarios: 'Usuarios',
   auditoria: 'Auditoría', reportes: 'Reportes'
 };
-const icons = {inicio:House,conversaciones:ChatCircleDots,contactos:Users,agenda:CalendarBlank,contenido:BookOpen,resultados:FilePdf,integraciones:Plugs,usuarios:UserGear,auditoria:ClipboardText,reportes:ChartBar};
+const icons = {inicio:House,conversaciones:ChatCircleDots,contactos:Users,cobertura:Plugs,agenda:CalendarBlank,contenido:BookOpen,resultados:FilePdf,integraciones:Plugs,usuarios:UserGear,auditoria:ClipboardText,reportes:ChartBar};
 const descriptions: Record<View,string> = {
   inicio:'Un vistazo a las conversaciones, citas y actividad del equipo.',
   conversaciones:'Atiende mensajes y coordina la intervención humana.',
   contactos:'Consulta pacientes, autorizaciones y seguimiento.',
+  cobertura:'Zonas y tarifas de desplazamiento.',
   agenda:'Gestiona citas en sede y servicios a domicilio.',
   contenido:'Actualiza servicios, sedes y conocimiento del asistente.',
   resultados:'Prepara archivos protegidos y avisos de entrega.',
@@ -31,7 +33,7 @@ const descriptions: Record<View,string> = {
   reportes:'Consulta el estado de la operación.'
 };
 const navigationGroups: {label:string;items:View[]}[] = [
-  {label:'OPERACIÓN',items:['inicio','conversaciones','agenda','contactos','resultados']},
+  {label:'OPERACIÓN',items:['inicio','conversaciones','agenda','cobertura','contactos','resultados']},
   {label:'ADMINISTRACIÓN',items:['contenido','integraciones','usuarios','auditoria','reportes']}
 ];
 
@@ -43,6 +45,7 @@ function allowed(view: View, role: Role): boolean {
   if (view === 'resultados') return role === 'recepcion' || role === 'auxiliar';
   if (view === 'integraciones') return role === 'administracion' || role === 'recepcion';
   if (view === 'usuarios' || view === 'auditoria' || view === 'contenido') return role === 'administracion';
+  if(view==='cobertura')return role==='administracion'||role==='recepcion';
   if (view === 'agenda') return role === 'administracion' || role === 'recepcion' || role === 'auxiliar';
   if (view === 'contactos' || view === 'conversaciones') return role !== 'gerencia';
   return true;
@@ -135,6 +138,7 @@ export default function App() {
           initialConversationId={conversationTarget} />}
         {view==='contactos' && <Contacts api={api} role={user.role}
           onOpenConversation={id=>{setConversationTarget(id);setView('conversaciones')}} />}
+        {view==='cobertura'&&<Coverage api={api} admin={user.role==='administracion'}/>}
         {view==='agenda' && <Agenda api={api} role={user.role} />}
         {view==='contenido' && <Content api={api} />}
         {view==='resultados' && <Results api={api} />}

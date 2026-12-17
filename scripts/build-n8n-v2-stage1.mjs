@@ -57,11 +57,12 @@ for(const item of $input.all()) {
     const messageType=message.type==='interactive'
       ? (interactive.type==='button_reply'?'button':interactive.type==='list_reply'?'list':'flow_response')
       : message.type==='button'?'button':message.type||'unsupported';
-    const body=message.text?.body||message.button?.text||
+    const body=message.type==='location'&&message.location?'Ubicación compartida':message.text?.body||message.button?.text||
       interactive.button_reply?.title||interactive.list_reply?.title||'';
     const interactiveId=interactive.button_reply?.id||interactive.list_reply?.id||'';
     output.push({json:{events:[{eventType:'message',externalId:message.id,
       phone,userId,messageType,body,interactiveId,
+      point:message.type==='location'?[message.location?.longitude,message.location?.latitude]:undefined,
       name:value.contacts?.find(c=>c.wa_id===message.from||c.user_id===userId)?.profile?.name||'Contacto WhatsApp'}]}});
   }
 }

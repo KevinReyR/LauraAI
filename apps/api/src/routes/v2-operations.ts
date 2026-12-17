@@ -1,3 +1,4 @@
+import {resolveZone} from './maps.js';
 import type {FastifyPluginAsync} from 'fastify';
 import {randomUUID} from 'node:crypto';
 import {db} from '../db.js';
@@ -105,7 +106,8 @@ export const v2OperationsRoutes:FastifyPluginAsync=async app=>{
     const actor=await requireStaff(request,['administracion','recepcion']);
     const body=request.body as {coverageZoneId?:unknown;address?:unknown;
       patients?:unknown};
-    const zoneId=uuid(body?.coverageZoneId),address=text(body?.address,300);
+    const address=text(body?.address,300);
+    const zoneId=(await resolveZone(address))?.zoneId??uuid(body?.coverageZoneId);
     if(!Array.isArray(body.patients)||body.patients.length<2||body.patients.length>10)
       throw new ApiError(400,'Selecciona entre 2 y 10 pacientes');
     const patients=(body.patients as Array<{contactId?:unknown;serviceIds?:unknown}>)
@@ -164,7 +166,8 @@ export const v2OperationsRoutes:FastifyPluginAsync=async app=>{
     const body=request.body as {requestId?:unknown;ruleId?:unknown;startsAt?:unknown;
       coverageZoneId?:unknown;address?:unknown;patients?:unknown;confirmed?:unknown};
     const requestId=uuid(body?.requestId),ruleId=uuid(body?.ruleId);
-    const zoneId=uuid(body?.coverageZoneId),address=text(body?.address,300);
+    const address=text(body?.address,300);
+    const zoneId=(await resolveZone(address))?.zoneId??uuid(body?.coverageZoneId);
     const startsAt=text(body?.startsAt,40);
     if(body.confirmed!==true||!Array.isArray(body.patients)||
       body.patients.length<2||body.patients.length>10)

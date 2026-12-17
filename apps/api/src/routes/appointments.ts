@@ -1,3 +1,4 @@
+import {resolveZone} from './maps.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -141,6 +142,10 @@ export async function bookAppointment(input: Booking, actorId: string|null, tran
        consumerVersion]
     );
     const id = inserted.rows[0]!.id;
+    if(rule.kind==='domicilio'&&actorId){
+      const hit=await resolveZone(input.address!,client);
+      if(hit)await client.query('UPDATE appointments SET v2_coverage_zone_id=$2,travel_cents=$3 WHERE id=$1',[id,hit.zoneId,hit.rate.price*100]);
+    }
     await queueCalendar(client, id, 'upsert', consumerVersion);
     if (ownsTransaction) {
       await client.query('COMMIT');

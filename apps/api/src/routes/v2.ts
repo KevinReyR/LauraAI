@@ -294,7 +294,7 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
       if (!mobile && !userId) throw new ApiError(400, 'Remitente de WhatsApp inválido');
       const recipient = mobile ?? userId!;
       const messageType = text(event.messageType, 40);
-      const allowed = ['text','button','list','flow_response'].includes(messageType);
+      const allowed = ['text','button','list','flow_response','location'].includes(messageType);
       const content = typeof event.body === 'string' ? event.body.trim().slice(0, 4096) : '';
       const interactiveId = typeof event.interactiveId === 'string'
         ? event.interactiveId.trim().slice(0, 200) : '';
@@ -331,7 +331,7 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
            VALUES($1,$2,'inbound','text',$3,$4,$5,2)
            ON CONFLICT(external_id) DO NOTHING RETURNING id,processing_status`,
           [current.id,externalId,content || interactiveId,
-            JSON.stringify({messageType,interactiveId,supported:allowed}),
+            JSON.stringify({messageType,interactiveId,supported:allowed,point:messageType==="location"?event.point:undefined}),
             current.mode === 'human' ? 'human' : 'unprocessed']
         );
         const previous = inserted.rowCount ? inserted.rows[0]! : (

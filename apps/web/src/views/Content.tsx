@@ -164,7 +164,7 @@ export default function Content({api}:{api:Api}) {
         </form>}
       </section>
     </div>
-    {section==='servicios'&&<section className="panel padded stack gap-md">
+    {section==='servicios'&&!catalogMeta.zones.some(z=>z.active&&z.municipality.startsWith('Mapa '))&&<section className="panel padded stack gap-md">
       <h2>Cobertura a domicilio V2</h2>
       <p>Solo las zonas activas permiten calcular desplazamiento.</p>
       <form className="form-grid" onSubmit={saveZone}>

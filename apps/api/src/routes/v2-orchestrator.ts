@@ -1,3 +1,4 @@
+import {live,locate,match} from './maps.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { randomInt } from 'node:crypto';
 import type {PoolClient} from 'pg';
@@ -263,6 +264,10 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       if (['onsite_booking','home_booking'].includes(state.current_intent??'') &&
           ['exam_search','faq'].includes(intents[0]!) && !/\b(precio|cuanto cuesta|horario|preparacion)\b/.test(input))
         intents=[state.current_intent as Intent];
+      const geo=state.selected_modality==='domicilio'||intents.includes('home_booking')?await live(client):null;
+      const pin=current.metadata.point as number[]|undefined;
+      const addressInput=!!pin||(/\d/.test(current.body)&&/[,#]|\b(calle|carrera|cra|cl|avenida|diagonal|transversal)\b/i.test(current.body));
+      if(geo&&state.selected_modality==='domicilio'&&addressInput&&!intents.some(i=>['emergency','human_handoff','appointment_cancel'].includes(i))) intents=['home_booking'];
       let response='';
       let replyButtons:Array<{id:string;title:string}>=[];
       let nextIntent:Intent=intents[0]!;
@@ -545,13 +550,28 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         try {
         const kind=nextIntent==='home_booking'?'domicilio':'sede';
         selectedModality=kind;
-        requestedDate=dateFromMessage(current.body)??(state.requested_date instanceof Date
+        requestedDate=(geo&&addressInput?null:dateFromMessage(current.body))??(state.requested_date instanceof Date
           ?state.requested_date.toISOString().slice(0,10):state.requested_date);
         const savedDate=state.requested_date instanceof Date
           ?state.requested_date.toISOString().slice(0,10):state.requested_date;
         const newDate=Boolean(dateFromMessage(current.body)&&dateFromMessage(current.body)!==savedDate);
-        if(newDate){pendingConfirmation=null;selectedAddress=null;}
-        if(kind==='domicilio'&&!selectedCoverageZoneId){
+        if(newDate){pendingConfirmation=null;if(!geo)selectedAddress=null;}
+        if(kind==='domicilio'&&geo){
+          if(!geo.zones.some(z=>z.zoneId===selectedCoverageZoneId)){selectedCoverageZoneId=null;selectedAddress=null;pendingConfirmation=null}
+          if(addressInput||(!selectedCoverageZoneId&&['coverage_zone','geo_retry'].includes(state.conversation_stage))){
+            pendingConfirmation=null;selectedAddress=null;selectedCoverageZoneId=null;
+            const coords=await locate(current.body,pin);
+            const hit=coords&&match(geo,coords);
+            if(hit){
+              selectedCoverageZoneId=hit.zoneId!;
+              selectedAddress=pin?'Ubicación: '+coords![1]+', '+coords![0]:current.body.trim();
+            }else if(!coords&&state.conversation_stage==='geo_retry')throw new ApiError(409,'No pude ubicar con precisión la dirección');
+            else{
+              stage=coords?'coverage_zone':'geo_retry';
+              response=coords?'La ubicación está fuera de cobertura. ¿Prefieres atención en sede o hablar con Recepción?':'¿Puedes corregir la dirección y municipio o compartir tu ubicación de WhatsApp?';
+            }
+          }
+        }else if(kind==='domicilio'&&!selectedCoverageZoneId){
           const parts=current.body.split(',').map(part=>part.trim());
           const zones=await client.query<{id:string;municipality:string;neighborhood:string}>(
             'SELECT id,municipality,neighborhood FROM v2_coverage_zones WHERE active=true LIMIT 500');
@@ -562,7 +582,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
                 selectedAddress=parts.slice(2).join(', ');}
           else if(parts.length>=2) response='Gracias. No encuentro cobertura confirmada para ese sector. ¿Prefieres atención en sede o que te comunique con Recepción?';
           }
-        if(!response&&state.conversation_stage==='collect_name'&&!selectedPatientName){
+        if(!response&&!(geo&&addressInput)&&state.conversation_stage==='collect_name'&&!selectedPatientName){
           const name=current.body.trim();
           if(/^[\p{L}][\p{L}\s.'-]{3,119}$/u.test(name)&&name.split(/\s+/).length>=2){
             selectedPatientName=name;stage='collect_address';
@@ -602,7 +622,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
                   (appointment_id,service_id,unit_price_cents) VALUES($1,$2,$3)`,
                   [booked.id,item.id,item.price_cents]);
                 await client.query(`UPDATE appointments SET v2_coverage_zone_id=$2,
-                  v2_quote_id=$3 WHERE id=$1`,[booked.id,selectedCoverageZoneId,quoteId]);
+                  v2_quote_id=$3,travel_cents=$4 WHERE id=$1`,[booked.id,selectedCoverageZoneId,quoteId,facts.travelFee]);
                 await client.query(`UPDATE contacts SET full_name=$2,
                   booking_name_confirmed_at=now(),updated_at=now() WHERE id=$1`,
                   [person.contact_id,selectedPatientName]);
@@ -623,7 +643,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
             stage='confirm_booking';response='¿Confirmas los datos de la cita? Responde «sí, confirmo» o dime qué deseas cambiar.';
           }
         }
-        if(!response&&state.conversation_stage==='select_time'&&!newDate){
+        if(!response&&state.conversation_stage==='select_time'&&!newDate&&!(geo&&addressInput)){
           const offers=await client.query<{id:string;starts_at:Date}>(`SELECT id,starts_at
             FROM appointment_offers WHERE conversation_id=$1 AND contact_id=$2
             AND consumer_version=2 AND expires_at>now() AND redeemed_at IS NULL
@@ -684,7 +704,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         if(!response&&!selectedServices.length){
           stage='select_service';response='¡Claro! ¿Qué examen o paquete te gustaría agendar?';
         }else if(!response&&kind==='domicilio'&&!selectedCoverageZoneId){
-          stage='coverage_zone';response='Con gusto vamos a tu domicilio. ¿En qué municipio y barrio te encuentras? Así verifico cobertura y el valor total.';
+          stage='coverage_zone';response=geo?'¿Me compartes la dirección completa y el municipio o tu ubicación de WhatsApp?':'Con gusto vamos a tu domicilio. ¿En qué municipio y barrio te encuentras? Así verifico cobertura y el valor total.';
         }else if(!response&&!requestedDate){
           stage='booking_date';
           if(kind==='domicilio'){
@@ -706,7 +726,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
               serviceId:selectedServices.length===1?selectedServices[0]:undefined,
               locationId:selectedLocation??undefined,
               durationMinutes:facts.duration});
-            const requestedTime=desiredMinutes(current.body);
+            const requestedTime=geo&&addressInput?null:desiredMinutes(current.body);
             const slots=(available.items as Array<{rule_id:string;starts_at:Date}>).slice(0,5);
             await client.query(`UPDATE appointment_offers SET expires_at=now() WHERE conversation_id=$1
               AND consumer_version=2 AND redeemed_at IS NULL`,[current.conversation_id]);
@@ -875,7 +895,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
               updated_at=now() WHERE id=$1`,[quoteId,selectedModality??'sede']);
             stage='offer_booking';
             if(selectedModality==='domicilio'){
-              if(!selectedCoverageZoneId) response+=' Para calcular el desplazamiento y el total a domicilio, ¿en qué municipio y barrio te encuentras?';
+              if(!selectedCoverageZoneId) response+=geo?' ¿Me indicas dirección y municipio para calcular el desplazamiento?':' Para calcular el desplazamiento y el total a domicilio, ¿en qué municipio y barrio te encuentras?';
               else{
                 const fee=await client.query<{fee_cents:string}>(
                   'SELECT fee_cents::text FROM v2_coverage_zones WHERE id=$1 AND active=true',

@@ -1,0 +1,89 @@
+import {useEffect,useRef,useState} from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import '@geoman-io/leaflet-geoman-free';
+import '@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css';
+import type {Api} from '../api';
+type Rate={id:string;name:string;color:string;price:number};
+type Zone={id:string;name:string;rate:string;ring:number[][]};
+type Plan={rates:Rate[];zones:Zone[]};
+type Hit={name:string;rate:Rate}|null;
+type Data={current:Plan|null;configured:boolean;history:{revision:number;published:boolean;content:Plan}[]};
+const money=(n:number)=>'$'+n.toLocaleString('es-CO');
+export default function Coverage({api,admin}:{api:Api;admin:boolean}){
+ const ref=useRef<HTMLDivElement>(null),map=useRef<L.Map|null>(null);
+ const [data,set]=useState<Data>(),[plan,change]=useState<Plan>({rates:[],zones:[]}),[rate,pick]=useState(''),[selected,select]=useState('');
+ const [message,say]=useState(''),[query,type]=useState(''),[pt,mark]=useState<number[]>(),[result,show]=useState<{current:Hit;draft:Hit}>(),[services,list]=useState<{id:string;name:string;price_cop:string;active:boolean}[]>([]),[sum,total]=useState(0);
+ const zone=plan.zones.find(z=>z.id===selected);
+ function restore(p:Plan){change(p);pick(p.rates[0]?.id||'');select('');show(undefined)}
+ async function load(){const d=await api.get<Data>('/coverage');set(d);restore(d.history[0]?.content||d.current||{zones:[],rates:[]})}
+ useEffect(()=>{
+ load().catch(e=>say(e.message));api.get<{items:typeof services}>('/services').then(d=>list(d.items.filter(x=>x.active))).catch(()=>{});
+ const m=map.current=L.map(ref.current!).setView([7.12,-73.12],12);
+ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',maxZoom:19}).addTo(m);
+ api.get<{items:{address:string;active:boolean;name:string}[]}>('/locations').then(async d=>{
+ for(const site of d.items.filter(x=>x.active)){
+ const a=await api.post<{point:number[]}>('/coverage/resolve',{address:site.address.split('.')[0]+', Bucaramanga'});
+ if(a.point){const el=document.createElement('span');el.textContent=site.name;
+ L.circleMarker([a.point[1]!,a.point[0]!],{color:'#152c55',pmIgnore:true}).addTo(m).bindTooltip(el,{permanent:true})}
+ }
+ }).catch(()=>{});
+ m.pm.setLang('es');
+ m.on('click',e=>{if(!m.pm.globalDrawModeEnabled()&&!m.pm.globalEditModeEnabled()){mark([e.latlng.lng,e.latlng.lat]);type('');show(undefined)}});
+ return ()=>{m.remove()};
+ },[api]);
+ useEffect(()=>{
+ const m=map.current!,group=L.layerGroup().addTo(m);
+ const ring=(l:L.Polygon)=>(l.toGeoJSON(7).geometry.coordinates[0] as number[][]);
+ function add(e:any){const id=crypto.randomUUID();const coords=ring(e.layer);e.layer.remove();
+ change(p=>({...p,zones:[...p.zones,{id,rate,name:'Zona '+(p.zones.length+1),ring:coords}]}));select(id)}
+ m.on('pm:create',add);
+ for(const z of plan.zones){
+ const color=plan.rates.find(t=>t.id===z.rate)?.color;
+ const l=L.polygon(z.ring.map(([x,y])=>L.latLng(y!,x!)),{color:message.includes('Superposición')&&message.includes(z.name)?'#dc2626':color,fillColor:color,fillOpacity:.32,weight:z.id===selected?5:2}).addTo(group);
+ const label=document.createElement('span');label.textContent=z.name;l.bindTooltip(label);
+ l.on('click',()=>select(z.id));
+ if(admin&&selected===z.id){l.pm.enable({allowSelfIntersection:false});l.on('pm:edit',()=>{const coords=ring(l);change(p=>({...p,zones:p.zones.map(a=>a.id===z.id?{...a,ring:coords}:a)}))})}
+ }
+ return ()=>{m.off('pm:create',add);group.eachLayer(l=>(l as L.Polygon).pm?.disable());group.remove()};
+ },[plan,rate,selected,message,admin]);
+ useEffect(()=>{show(undefined)},[plan]);
+ useEffect(()=>{if(!pt)return;const m=map.current!,pos=L.latLng(pt[1]!,pt[0]!);const pin=L.circleMarker(pos,{radius:8,color:'white',fillColor:'#142d55',fillOpacity:1,pmIgnore:true}).addTo(m);m.panTo(pos);return ()=>{pin.remove()}},[pt]);
+ async function simulate(){
+ const a=await api.post<{point:number[];current:Hit}>('/coverage/resolve',query?{address:query}:{point:pt});
+ if(!a.point)throw Error('Ubicación imprecisa. Marca el punto en el mapa.');
+ mark(a.point);const b=admin?await api.post<{draft:Hit}>('/coverage/preview',{plan,point:a.point}):null;
+ show({current:a.current,draft:b?.draft||null});say('');
+ }
+ async function save(publish:boolean){
+ if(publish&&!window.confirm('¿Publicar estas tarifas para nuevas cotizaciones y reemplazar la cobertura anterior?'))return;
+ await api.post('/coverage',{plan,publish,revision:data?.history[0]?.revision||0});await load();say(publish?'Mapa publicado':'Borrador guardado')
+ }
+ function update(a:Partial<Zone>){change({...plan,zones:plan.zones.map(z=>z===zone?{...z,...a}:z)})}
+ return <section className="panel padded stack gap-md">
+ <div className="panel-heading"><h2>{data?.current?'Cobertura por polígonos':'Cobertura por barrios activa'}</h2>
+ {admin&&<div className="action-row"><button className="secondary" onClick={()=>save(false).catch(e=>say(e.message))}>Guardar borrador</button><button className="primary" onClick={()=>save(true).catch(e=>say(e.message))}>Publicar mapa</button></div>}</div>
+ {message&&<strong role="status">{message}</strong>}
+ <div style={{display:'flex',flexWrap:'wrap',gap:18}}>
+ <div style={{flex:'3 1 390px',minWidth:0}}>
+ <div ref={ref} style={{height:'55vh',minHeight:350,borderRadius:16,zIndex:0}}/>
+ <p>Haz clic en el mapa para simular una ubicación. Selecciona una zona para ajustar su contorno.</p>
+ <h3>Simulador de domicilio</h3>
+ <div className="form-grid"><label>Dirección y municipio<input value={query} onChange={e=>{type(e.target.value);show(undefined)}} placeholder="Carrera, número y municipio"/></label>
+ <button className="secondary" onClick={()=>simulate().catch(e=>say(e.message))}>Calcular tarifa</button></div>
+ {data&&!data.configured&&<small>La búsqueda por dirección requiere configurar Geoapify. Puedes marcar un punto.</small>}
+ {pt&&<p>{pt[1]?.toFixed(6)}, {pt[0]?.toFixed(6)}</p>}
+ <label>Exámenes para simular<select multiple onChange={e=>total([...e.target.selectedOptions].reduce((s,o)=>s+Number(o.value),0))}>{services.map(s=><option key={s.id} value={s.price_cop}>{s.name} · {money(Number(s.price_cop))}</option>)}</select></label>
+ {result&&Object.entries(result).map(([k,h])=>k==='draft'&&!admin?null:<p key={k}><strong>{k==='draft'?'Borrador':'Publicado'} · </strong>{h?h.name+' · '+h.rate.name+' · Traslado '+money(h.rate.price)+' · Total '+money(h.rate.price+sum):k==='current'&&!data?.current?'Sin mapa publicado':'Fuera de cobertura'}</p>)}
+ </div>
+ <div className="stack gap-md" style={{flex:'1 1 270px'}}><h3>Tarifas por color · COP</h3>
+ {plan.rates.map(t=><div key={t.id} style={{display:'grid',gridTemplateColumns:'44px 1fr 1fr',gap:5,outline:t.id===rate?'2px solid #18ac93':'none',borderRadius:8}} onClick={()=>pick(t.id)}>
+ {(['color','name','price'] as const).map(k=><input key={k} aria-label={k} disabled={!admin} type={k==='price'?'number':k==='name'?'text':'color'} min="0" value={t[k]} onChange={e=>change({...plan,rates:plan.rates.map(a=>a===t?{...a,[k]:k==='price'?Number(e.target.value):e.target.value}:a)})}/>)}</div>)}
+ {admin&&<><button className="quiet" onClick={()=>{const id=crypto.randomUUID();pick(id);change({...plan,rates:[...plan.rates,{id,name:'Nueva tarifa',price:0,color:'#00896f'}]})}}>+ Añadir tarifa</button>
+ <button className="secondary" disabled={!rate} onClick={()=>map.current?.pm.enableDraw('Polygon',{allowSelfIntersection:false,continueDrawing:false})}>Dibujar zona</button>
+ {zone&&<><label>Zona<input value={zone.name} onChange={e=>update({name:e.target.value})}/></label><select value={zone.rate} onChange={e=>update({rate:e.target.value})}>{plan.rates.map(t=><option key={t.id} value={t.id}>{t.name} · {money(t.price)}</option>)}</select>
+ <button className="quiet" onClick={()=>{const id=crypto.randomUUID();change({...plan,zones:[...plan.zones,{...zone,id,name:zone.name+' copia',ring:zone.ring.map(([x,y])=>[x!+.005,y!])}]});select(id)}}>Duplicar zona</button>
+ <button className="text-button danger" onClick={()=>{change({...plan,zones:plan.zones.filter(z=>z!==zone)});select('')}}>Eliminar zona</button></>}
+ <h3>Historial</h3>{data?.history.map(h=><button className="quiet" key={h.revision} onClick={()=>restore(h.content)}>Restaurar v{h.revision} · {h.published?'Publicada':'Borrador'}</button>)}</>}
+ </div></div></section>
+}

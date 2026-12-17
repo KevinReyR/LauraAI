@@ -1,0 +1,6 @@
+# Cobertura por polígonos
+Administración abre Cobertura y añade tarifas en pesos enteros. Selecciona una tarifa, dibuja cada polígono y cierra el contorno sobre el primer vértice. Un clic en la zona permite editar vértices y cambiar la tarifa. Guardar borrador conserva la versión sin modificar precios públicos. Restaurar carga una copia editable. Publicar reemplaza la cobertura por barrios para nuevas consultas. Las versiones anteriores conservan sus importes.
+
+El simulador acepta clic o dirección y municipio. El mapa usa OpenStreetMap y la búsqueda usa Geoapify restringido a Colombia. Configurar GEOAPIFY_KEY en deploy/.env y recrear la API. El servidor requiere una única coincidencia de edificio con confianza mínima de 0,85 y guarda coordenadas durante una hora en Redis. Sin clave, usar puntos o ubicación compartida por WhatsApp. Antes de publicar comprobar direcciones conocidas y casos fuera de zona. Recepción solo consulta el mapa publicado.
+
+Aplicar db/015_maps.sql antes de desplegar. WF-01 transmite la ubicación al orquestador. WF-02, WF-04, WF-06 y WF-07 delegan la lógica geográfica a la API. El simulador calcula precios indicativos, la reserva verifica elegibilidad y disponibilidad.
