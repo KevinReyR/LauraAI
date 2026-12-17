@@ -275,7 +275,7 @@
         "nodeCredentialType": "whatsAppApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({messaging_product:'whatsapp',\n      to:$json.payload.to.startsWith('+')?$json.payload.to.slice(1):$json.payload.to,\n      type:'text',text:{body:$json.payload.text ||\n        'Tu cita con SAINSA IPS ha sido actualizada. Consulta este chat para más información.'} }) }}",
+        "jsonBody": "={{ JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',\n      ...($json.payload.to.includes('.')?{recipient:$json.payload.to}:\n        {to:$json.payload.to.startsWith('+')?$json.payload.to.slice(1):$json.payload.to}),\n      type:'text',text:{body:$json.payload.text ||\n        'Tu cita con SAINSA IPS ha sido actualizada. Consulta este chat para más información.'} }) }}",
         "options": {}
       },
       "credentials": {
@@ -302,7 +302,7 @@
         "nodeCredentialType": "whatsAppApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({messaging_product:'whatsapp',\n      to:$json.payload.to.startsWith('+')?$json.payload.to.slice(1):$json.payload.to,type:'interactive',interactive:{type:'button',\n      body:{text:$json.payload.text},action:{buttons:$json.payload.buttons.map(button=>({\n        type:'reply',reply:{id:button.id,title:button.title} } ))} } }) }}",
+        "jsonBody": "={{ JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',\n      ...($json.payload.to.includes('.')?{recipient:$json.payload.to}:\n        {to:$json.payload.to.startsWith('+')?$json.payload.to.slice(1):$json.payload.to}),\n      type:'interactive',interactive:{type:'button',\n      body:{text:$json.payload.text},action:{buttons:$json.payload.buttons.map(button=>({\n        type:'reply',reply:{id:button.id,title:button.title} } ))} } }) }}",
         "options": {}
       },
       "credentials": {

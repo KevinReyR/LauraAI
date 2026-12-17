@@ -74,6 +74,19 @@ assert.deepEqual(reminderNode?.parameters.components.component[0].bodyParameters
 const buttonNode=dispatcher.nodes.find(node=>node.name==='Send V2 Hour Buttons');
 assert.equal(buttonNode?.parameters.nodeCredentialType,'whatsAppApi');
 assert.equal(buttonNode?.credentials.whatsAppApi.name,'WhatsApp account');
+for(const name of ['Send V2 Text','Send V2 Hour Buttons']){
+  const sender=dispatcher.nodes.find(node=>node.name===name);
+  assert.equal(sender?.parameters.nodeCredentialType,'whatsAppApi');
+  const expression=sender.parameters.jsonBody.slice(4,-3);
+  for(const [target,field,expected] of [
+    ['CO.1794829331833954','recipient','CO.1794829331833954'],
+    ['+573167468566','to','573167468566']]){
+    const payload={to:target,text:'Respuesta verificada',buttons:[{id:'one',title:'8:00 a. m.'}]};
+    const body=JSON.parse(new Script(`(${expression})`).runInNewContext({$json:{payload}}));
+    assert.equal(body[field],expected);
+    assert.equal(body[field==='to'?'recipient':'to'],undefined);
+  }
+}
 const buttonEvents=[{json:{id:'a',kind:'whatsapp.assistant.reply',payload:{buttons:[{id:'offer:one',title:'8:00 a. m.'}]}}},
   {json:{id:'b',kind:'whatsapp.assistant.reply',payload:{buttons:[]}}}];
 assert.deepEqual((await run(dispatcher,'Button Event Only',buttonEvents)).map(item=>item.json.id),['a']);
