@@ -275,7 +275,13 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
         const status=typeof event.status==='string'?event.status:'';
         if (['sent','delivered','read','failed'].includes(status)) {
           await db.query(`UPDATE messages SET delivery_status=$2 WHERE external_id=$1
-            AND direction='outbound' AND consumer_version=2`,[externalId,status]);
+            AND direction='outbound' AND consumer_version=2
+            AND CASE delivery_status
+              WHEN 'failed' THEN 4 WHEN 'read' THEN 3
+              WHEN 'delivered' THEN 2 WHEN 'sent' THEN 1 ELSE 0 END
+              < CASE $2::text
+                WHEN 'read' THEN 3 WHEN 'delivered' THEN 2 WHEN 'sent' THEN 1
+                WHEN 'failed' THEN 4 ELSE 0 END`,[externalId,status]);
         }
         items.push({externalId, status:'delivery_status_recorded'});
         continue;
