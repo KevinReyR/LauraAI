@@ -316,41 +316,21 @@
     {
       "id": "6ef61c7b-265f-4f87-a93a-17ce9a3dc69a",
       "name": "Send Approved Reminder Template",
-      "type": "n8n-nodes-base.whatsApp",
-      "typeVersion": 1.1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
         20,
         -360
       ],
       "parameters": {
-        "resource": "message",
-        "phoneNumberId": "={{ $env.SAINSA_WA_PHONE_ID }}",
-        "operation": "sendTemplate",
-        "recipientPhoneNumber": "={{ $json.payload.to }}",
-        "template": "={{ $env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE }}",
-        "components": {
-          "component": [
-            {
-              "type": "body",
-              "bodyParameters": {
-                "parameter": [
-                  {
-                    "type": "text",
-                    "text": "={{ $json.payload.date }}"
-                  },
-                  {
-                    "type": "text",
-                    "text": "={{ $json.payload.time }}"
-                  },
-                  {
-                    "type": "text",
-                    "text": "={{ $json.payload.modality }}"
-                  }
-                ]
-              }
-            }
-          ]
-        }
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v24.0/' + $env.SAINSA_WA_PHONE_ID + '/messages' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({messaging_product:'whatsapp',\n      recipient_type:'individual',...($json.payload.to.includes('.')?{recipient:$json.payload.to}:\n        {to:$json.payload.to.startsWith('+')?$json.payload.to.slice(1):$json.payload.to}),\n      type:'template',template:{name:$env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE.split('|')[0],\n        language:{code:$env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE.split('|')[1]},\n        components:[{type:'body',parameters:[$json.payload.date,$json.payload.time,\n          $json.payload.modality].map(text=>({type:'text',text}))}]} }) }}",
+        "options": {}
       },
       "credentials": {
         "whatsAppApi": {
@@ -363,18 +343,21 @@
     {
       "id": "12c1acfb-2633-4f11-a813-ce75085ddb66",
       "name": "Send V2 Result Notice",
-      "type": "n8n-nodes-base.whatsApp",
-      "typeVersion": 1.1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
         20,
         -240
       ],
       "parameters": {
-        "resource": "message",
-        "phoneNumberId": "={{ $env.SAINSA_WA_PHONE_ID }}",
-        "operation": "sendTemplate",
-        "recipientPhoneNumber": "={{ $json.payload.to }}",
-        "template": "={{ $env.SAINSA_RESULT_TEMPLATE }}"
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v24.0/' + $env.SAINSA_WA_PHONE_ID + '/messages' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({messaging_product:'whatsapp',\n      recipient_type:'individual',...($json.payload.to.includes('.')?{recipient:$json.payload.to}:\n        {to:$json.payload.to.startsWith('+')?$json.payload.to.slice(1):$json.payload.to}),\n      type:'template',template:{name:$env.SAINSA_RESULT_TEMPLATE.split('|')[0],\n        language:{code:$env.SAINSA_RESULT_TEMPLATE.split('|')[1]} } }) }}",
+        "options": {}
       },
       "credentials": {
         "whatsAppApi": {
@@ -417,22 +400,62 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "1f2fffa6-078c-4d65-af0e-38ada5e3dba2",
-      "name": "Send V2 Protected PDF",
-      "type": "n8n-nodes-base.whatsApp",
-      "typeVersion": 1.1,
+      "id": "f36d521b-092d-4271-a461-752fc3e94e59",
+      "name": "Upload V2 Protected PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
         260,
         0
       ],
       "parameters": {
-        "resource": "message",
-        "phoneNumberId": "={{ $env.SAINSA_WA_PHONE_ID }}",
-        "operation": "send",
-        "messageType": "document",
-        "mediaPath": "useMedian8n",
-        "mediaPropertyName": "data",
-        "recipientPhoneNumber": "={{ $('Document Event Only').item.json.payload.to }}"
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v24.0/' + $env.SAINSA_WA_PHONE_ID + '/media' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "messaging_product",
+              "value": "whatsapp"
+            },
+            {
+              "name": "file",
+              "parameterType": "formBinaryData",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "S9LY8NpylUyaqcPm",
+          "name": "WhatsApp account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "1f2fffa6-078c-4d65-af0e-38ada5e3dba2",
+      "name": "Send V2 Protected PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v24.0/' + $env.SAINSA_WA_PHONE_ID + '/messages' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({messaging_product:'whatsapp',\n      recipient_type:'individual',\n      ...($('Document Event Only').item.json.payload.to.includes('.')?\n        {recipient:$('Document Event Only').item.json.payload.to}:\n        {to:$('Document Event Only').item.json.payload.to.replace(/^\\+/, '')}),\n      type:'document',document:{id:$json.id} }) }}",
+        "options": {}
       },
       "credentials": {
         "whatsAppApi": {
@@ -611,7 +634,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        500,
+        740,
         0
       ],
       "parameters": {
@@ -953,6 +976,17 @@
       ]
     },
     "Download V2 PDF": {
+      "main": [
+        [
+          {
+            "node": "Upload V2 Protected PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload V2 Protected PDF": {
       "main": [
         [
           {

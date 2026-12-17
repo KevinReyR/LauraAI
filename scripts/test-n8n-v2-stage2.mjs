@@ -64,13 +64,26 @@ assert.deepEqual((await run(dispatcher,'Authorized V2 Event',authorizationInputs
 assert.deepEqual((await run(dispatcher,'Obsolete V2 Event',authorizationInputs,eventRefs))
   .map(item=>item.json.id),['reply']);
 const reminderNode=dispatcher.nodes.find(node=>node.name==='Send Approved Reminder Template');
-assert.equal(reminderNode?.parameters.template,'={{ $env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE }}');
-assert.deepEqual(reminderNode?.parameters.components.component[0].bodyParameters.parameter
-  .map(parameter=>parameter.text),[
-    '={{ $json.payload.date }}',
-    '={{ $json.payload.time }}',
-    '={{ $json.payload.modality }}'
-  ]);
+assert.equal(reminderNode?.parameters.nodeCredentialType,'whatsAppApi');
+const reminderExpression=reminderNode.parameters.jsonBody.slice(4,-3);
+for(const [target,field] of [['CO.1794829331833954','recipient'],['+573167468566','to']]){
+  const body=JSON.parse(new Script(`(${reminderExpression})`).runInNewContext({
+    $json:{payload:{to:target,date:'17/12/2026',time:'08:00 AM',modality:'sede'}},
+    $env:{SAINSA_APPOINTMENT_REMINDER_TEMPLATE:'sainsa_recordatorio_cita_v2|es_CO'}}));
+  assert.equal(body[field],field==='to'?'573167468566':target);
+  assert.equal(body[field==='to'?'recipient':'to'],undefined);
+  assert.equal(body.template.name,'sainsa_recordatorio_cita_v2');
+  assert.equal(body.template.language.code,'es_CO');
+  assert.deepEqual(JSON.parse(JSON.stringify(body.template.components[0].parameters)),[
+    {type:'text',text:'17/12/2026'},{type:'text',text:'08:00 AM'},{type:'text',text:'sede'}]);
+}
+const uploadNode=dispatcher.nodes.find(node=>node.name==='Upload V2 Protected PDF');
+assert.equal(uploadNode?.parameters.contentType,'multipart-form-data');
+assert.ok(uploadNode?.parameters.bodyParameters.parameters.some(parameter=>
+  parameter.name==='file'&&parameter.parameterType==='formBinaryData'&&
+  parameter.inputDataFieldName==='data'));
+assert.equal(dispatcher.connections['Upload V2 Protected PDF'].main[0][0].node,
+  'Send V2 Protected PDF');
 const buttonNode=dispatcher.nodes.find(node=>node.name==='Send V2 Hour Buttons');
 assert.equal(buttonNode?.parameters.nodeCredentialType,'whatsAppApi');
 assert.equal(buttonNode?.credentials.whatsAppApi.name,'WhatsApp account');

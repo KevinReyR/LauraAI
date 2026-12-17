@@ -23,7 +23,7 @@ export const v2ResultRoutes:FastifyPluginAsync=async app=>{
        JOIN integration_outbox o ON o.id=$2 AND o.consumer_version=2
          AND o.kind='whatsapp.document' AND o.status='processing'
          AND o.claim_token=$3 AND o.locked_until>now()
-       WHERE f.id=$1 AND f.protected_confirmed=true
+       WHERE f.id=$1 AND f.protected_confirmed=true AND c.phone_e164 IS NOT NULL
          AND o.payload->>'fileId'=f.id::text
          AND o.payload->>'noticeId'=n.id::text
          AND o.payload->>'to'=c.phone_e164
@@ -56,7 +56,7 @@ export const v2ResultRoutes:FastifyPluginAsync=async app=>{
     try {
       await client.query('BEGIN');
       const contact=await client.query<{phone_e164:string}>(`SELECT phone_e164 FROM contacts
-        WHERE id=$1 AND identity_verified_at IS NOT NULL AND email IS NOT NULL
+        WHERE id=$1 AND phone_e164 IS NOT NULL AND identity_verified_at IS NOT NULL AND email IS NOT NULL
           AND consent_form_date IS NOT NULL AND consent_verified_at IS NOT NULL
         FOR UPDATE`,[contactId]);
       if (!contact.rowCount) throw new ApiError(409,'Falta validar identidad, celular, correo o consentimiento físico');
@@ -93,7 +93,8 @@ export const v2ResultRoutes:FastifyPluginAsync=async app=>{
       const incoming=await client.query<{contact_id:string;phone_e164:string}>(
         `SELECT v.contact_id,c.phone_e164 FROM messages m JOIN conversations v ON v.id=m.conversation_id
          JOIN contacts c ON c.id=v.contact_id WHERE m.id=$1 AND v.id=$2 AND v.mode='bot'
-         AND m.direction='inbound' AND m.consumer_version=2 AND c.identity_verified_at IS NOT NULL
+         AND m.direction='inbound' AND m.consumer_version=2 AND c.phone_e164 IS NOT NULL
+         AND c.identity_verified_at IS NOT NULL
          AND c.email IS NOT NULL AND c.consent_form_date IS NOT NULL AND c.consent_verified_at IS NOT NULL
          FOR UPDATE OF v`,[messageId,conversationId]);
       if (!incoming.rowCount) throw new ApiError(409,'Identidad, autorización o conversación no disponible');

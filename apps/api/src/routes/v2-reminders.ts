@@ -36,7 +36,7 @@ export const v2ReminderRoutes:FastifyPluginAsync=async app=>{
       SELECT 'whatsapp.appointment.reminder',
         'v2-reminder:'||p.key||':'||a.id::text||':'||a.starts_at::text,
         jsonb_build_object('appointmentId',a.id,'startsAt',a.starts_at::text,'policyKey',p.key,
-          'to',c.phone_e164,'text',p.approved_text,
+          'to',COALESCE(c.phone_e164,c.whatsapp_user_id),'text',p.approved_text,
           'date',to_char(a.starts_at AT TIME ZONE 'America/Bogota','DD/MM/YYYY'),
           'time',to_char(a.starts_at AT TIME ZONE 'America/Bogota','HH12:MI AM'),
           'modality',CASE WHEN a.kind='domicilio' THEN 'domicilio' ELSE 'sede' END),2,70
@@ -45,6 +45,7 @@ export const v2ReminderRoutes:FastifyPluginAsync=async app=>{
       WHERE p.key IN ('advance','near') AND p.enabled=true
         AND p.approved_text=$1 AND a.status='confirmed' AND a.sync_state='synced'
         AND c.consent_verified_at IS NOT NULL AND c.consent_form_date IS NOT NULL
+        AND COALESCE(c.phone_e164,c.whatsapp_user_id) IS NOT NULL
         AND a.starts_at >= now()+make_interval(hours=>p.hours_before)
         AND a.starts_at < now()+make_interval(hours=>p.hours_before,mins=>15)
         AND EXISTS (SELECT 1 FROM integration_outbox o WHERE o.consumer_version=2

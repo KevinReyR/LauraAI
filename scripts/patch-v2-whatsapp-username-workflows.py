@@ -10,6 +10,9 @@ TARGETS = {
     "SAINSA | Outbox Event Dispatcher | V2": (
         ("Send V2 Hour Buttons", "jsonBody"),
         ("Send V2 Text", "parameters"),
+        ("Send Approved Reminder Template", "parameters"),
+        ("Send V2 Result Notice", "parameters"),
+        ("Send V2 Protected PDF", "parameters"),
     ),
 }
 
@@ -31,8 +34,8 @@ def main() -> None:
         if len(current) != 1 or len(desired) != 1:
             raise SystemExit("node missing")
         before_node, after_node = current[0], desired[0]
-        if node_name == "Send V2 Text":
-            if before_node["type"] != "n8n-nodes-base.whatsApp":
+        if field == "parameters":
+            if before_node["type"] not in ("n8n-nodes-base.whatsApp", "n8n-nodes-base.httpRequest"):
                 raise SystemExit("live text sender differs from reviewed version")
             if after_node["type"] != "n8n-nodes-base.httpRequest":
                 raise SystemExit("source text sender is not HTTP")
@@ -50,6 +53,14 @@ def main() -> None:
         if node_name == "Send V2 Hour Buttons" and "payload.to.replace(/\\D/g,'')" not in before and "payload.to.startsWith('+')" not in before:
             raise SystemExit("live button sender differs from reviewed version")
         before_node["parameters"][field] = after
+    if flow["name"] == "SAINSA | Outbox Event Dispatcher | V2":
+        upload = [node for node in source["nodes"] if node["name"] == "Upload V2 Protected PDF"]
+        if len(upload) != 1:
+            raise SystemExit("source upload node missing")
+        if not any(node["name"] == upload[0]["name"] for node in flow["nodes"]):
+            flow["nodes"].append(upload[0])
+        for name in ("Download V2 PDF", "Upload V2 Protected PDF", "Send V2 Protected PDF"):
+            flow["connections"][name] = source["connections"][name]
     flow["active"] = False
     output_path.write_text(json.dumps(exported, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Patched {flow['id']}: {', '.join(name for name, _ in TARGETS[flow['name']])}")
