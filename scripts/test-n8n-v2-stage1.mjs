@@ -18,6 +18,8 @@ const input=[{json:{contacts:[{wa_id:'573001234567',profile:{name:'Paciente fict
       type:'button_reply',button_reply:{id:'BOOK',title:'Reservar'}}},
     {id:'wa-3',from:'573001234567',type:'image'}
   ]}}];
+const pinned=await run(normalize,[{json:{messages:[{id:'geo',type:'location',from_user_id:'CO.12345678',location:{longitude:-73.5,latitude:7.5}}]}}]);
+assert.equal(JSON.stringify(pinned[0].json.events[0].point),'[-73.5,7.5]');
 const normalized=await run(normalize,input);
 assert.equal(normalized.length,3,'each WhatsApp message must become one item');
 assert.equal(normalized[0].json.events[0].body,'Hola');

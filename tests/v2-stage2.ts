@@ -20,7 +20,9 @@ const {v2OperationsRoutes}=await import('../apps/api/src/routes/v2-operations.js
 const {dashboardRoutes}=await import('../apps/api/src/routes/dashboard.js');
 const {workspaceRoutes}=await import('../apps/api/src/routes/workspace.js');
 const {contentRoutes}=await import('../apps/api/src/routes/content.js');
+const {mapRoutes,match}=await import('../apps/api/src/routes/maps.js');
 const app=Fastify();
+await app.register(mapRoutes,{prefix:'/api'});
 app.setErrorHandler((error,_request,reply)=>reply.code((error as {statusCode?:number}).statusCode??500)
   .send({error:error.message}));
 for(const route of [v2Routes,v2OrchestratorRoutes,v2BookingRoutes,v2KnowledgeRoutes,
@@ -1082,5 +1084,25 @@ try {
   const outbound=await db.query<{count:number}>(`SELECT count(*)::int AS count FROM messages
     WHERE direction='outbound' AND metadata->>'outboxId'=$1`,[replyEvent.id]);
   assert.equal(outbound.rows[0]!.count,0);
+  const rates=[{name:'A',id:'a',price:12000,color:'#123456'},{name:'B',id:'b',price:9000,color:'#345678'}];
+  const square=(x:number,rate:string)=>({name:rate,id:rate,rate,ring:[[x,7],[x+1,7],[x+1,8],[x,8],[x,7]]});
+  const plan={rates,zones:[square(-74,'a'),square(-73,'b')]};
+  const publish=(zones:typeof plan.zones)=>app.inject({method:'POST',url:'/api/coverage',
+    headers:{authorization:'Bearer '+adminSession},payload:{revision:0,publish:true,plan:{rates,zones}}});
+  assert.equal((await publish([square(-74,'a'),square(-73.5,'b')])).statusCode,400);
+  const savedMap=await publish(plan.zones);assert.equal(savedMap.statusCode,200,savedMap.body);
+  assert.equal(match(plan,[-73,7.5])?.rate.price,9000);
+  assert.equal(match(plan,[-75,7.5]),null);
+  const sim=await app.inject({method:'POST',url:'/api/coverage/resolve',headers:{authorization:'Bearer '+adminSession},payload:{point:[-73.5,7.5]}});
+  assert.equal(sim.json().current.rate.price,12000);
+  assert.equal((await publish(plan.zones)).statusCode,409);
+  const geoPhone='+573250001234';
+  const geoStart=await processForPhone(geoPhone,'¿Cuánto cuesta el Hemograma a domicilio?',{},null);
+  assert.match(geoStart.response,/dirección/i);
+  const incomingPin=await post('/inbound',{events:[{externalId:randomUUID(),phone:geoPhone,eventType:'message',messageType:'location',body:'Ubicación compartida',point:[-73.5,7.5]}]});
+  const pinId=incomingPin.json().items[0].messageId;
+  const token=(await post('/messages/claim',{limit:100})).json().items.find((m:any)=>m.id===pinId).processing_token;
+  const geoQuote=await post('/messages/'+pinId+'/respond',{claimToken:token});
+  assert.match(geoQuote.json().response,/Desplazamiento:.*12\.000/i,geoQuote.body);
   process.stdout.write('V2 stage-2 integration behavior passed.\n');
 } finally {await app.close();await db.end();}

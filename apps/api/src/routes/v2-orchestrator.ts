@@ -264,7 +264,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       if (['onsite_booking','home_booking'].includes(state.current_intent??'') &&
           ['exam_search','faq'].includes(intents[0]!) && !/\b(precio|cuanto cuesta|horario|preparacion)\b/.test(input))
         intents=[state.current_intent as Intent];
-      const geo=state.selected_modality==='domicilio'||intents.includes('home_booking')?await live(client):null;
+      const geo=/domicilio|en mi casa|a mi casa/.test(input)||state.selected_modality==='domicilio'||intents.includes('home_booking')?await live(client):null;
       const pin=current.metadata.point as number[]|undefined;
       const addressInput=!!pin||(/\d/.test(current.body)&&/[,#]|\b(calle|carrera|cra|cl|avenida|diagonal|transversal)\b/i.test(current.body));
       if(geo&&state.selected_modality==='domicilio'&&addressInput&&!intents.some(i=>['emergency','human_handoff','appointment_cancel'].includes(i))) intents=['home_booking'];
