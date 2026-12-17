@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { APPOINTMENT_REMINDER_TEXT } from './v2-reminders.js';
 import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { db } from '../db.js';
-import { ApiError, phone, requireStaff, requireWorkflow, sha256, text, uuid } from '../security.js';
+import { ApiError, requireStaff, requireWorkflow, sha256, text, uuid, whatsappRecipient } from '../security.js';
 
 const supportedKinds = new Set([
   'whatsapp.text', 'whatsapp.assistant.reply', 'whatsapp.appointment.confirmation',
@@ -30,7 +30,7 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
     if(!kind.startsWith('whatsapp.')) return {authorized:true};
     const recipient=typeof payload.to==='string'?payload.to:'';
     const conversation=await db.query<{mode:string}>(`SELECT v.mode FROM conversations v
-      JOIN contacts c ON c.id=v.contact_id WHERE c.phone_e164=$1`,[recipient]);
+      JOIN contacts c ON c.id=v.contact_id WHERE (c.phone_e164=$1 OR c.whatsapp_user_id=$1)`,[recipient]);
     if(!conversation.rowCount) return {authorized:false,reason:'NO_RECIPIENT'};
     if(conversation.rows[0]!.mode==='human'&&payload.handoff!==true)
       return {authorized:false,reason:'HUMAN_PAUSE'};
@@ -39,7 +39,7 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
         return {authorized:false,reason:'RESULTS_DISABLED'};
       const status=kind==='whatsapp.document'?'requested':'pending';
       const valid=await db.query(`SELECT 1 FROM result_notices n JOIN contacts c ON c.id=n.contact_id
-        WHERE n.id::text=$1 AND n.consumer_version=2 AND n.state=$2 AND c.phone_e164=$3
+        WHERE n.id::text=$1 AND n.consumer_version=2 AND n.state=$2 AND (c.phone_e164=$3 OR c.whatsapp_user_id=$3)
           AND c.identity_verified_at IS NOT NULL AND c.email IS NOT NULL
           AND c.consent_form_date IS NOT NULL AND c.consent_verified_at IS NOT NULL`,
         [payload.noticeId,status,recipient]);
@@ -52,7 +52,7 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
       const valid=await db.query(`SELECT 1 FROM appointments a JOIN contacts c ON c.id=a.contact_id
         JOIN v2_reminder_policy p ON p.key=$4
         WHERE a.id::text=$1 AND a.status='confirmed' AND a.starts_at::text=$2
-          AND a.sync_state='synced' AND c.phone_e164=$3
+          AND a.sync_state='synced' AND (c.phone_e164=$3 OR c.whatsapp_user_id=$3)
           AND c.consent_verified_at IS NOT NULL AND c.consent_form_date IS NOT NULL
           AND p.enabled=true AND p.approved_text=$5`,
         [payload.appointmentId,payload.startsAt,recipient,payload.policyKey,
@@ -81,7 +81,7 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
   app.post('/integration/v2/appointments/:id/cancel/prepare', async (request) => {
     requireWorkflow(request);
     const id=uuid((request.params as {id:string}).id);
-    const mobile=phone((request.body as {phone?:unknown})?.phone);
+    const mobile=whatsappRecipient((request.body as {phone?:unknown})?.phone);
     const requestId=randomUUID();
     const code=String(randomInt(100000,1000000));
     const inserted=await db.query(
@@ -89,7 +89,7 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
          (id,appointment_id,contact_id,appointment_version,code_hash)
        SELECT $1,a.id,a.contact_id,a.updated_at,$4
        FROM appointments a JOIN contacts c ON c.id=a.contact_id
-       WHERE a.id=$2 AND c.phone_e164=$3 AND a.status='confirmed'
+       WHERE a.id=$2 AND (c.phone_e164=$3 OR c.whatsapp_user_id=$3) AND a.status='confirmed'
          AND a.starts_at>now() AND a.v2_home_visit_id IS NULL
        RETURNING id`,
       [requestId,id,mobile,sha256(`${requestId}:${code}`)]
@@ -103,7 +103,7 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
     requireWorkflow(request);
     const id=uuid((request.params as {id:string}).id);
     const body=request.body as {phone?:unknown;requestId?:unknown;code?:unknown};
-    const mobile=phone(body?.phone);
+    const mobile=whatsappRecipient(body?.phone);
     const requestId=uuid(body?.requestId);
     const code=typeof body.code==='string' && /^\d{6}$/.test(body.code) ? body.code : '';
     if (!code) throw new ApiError(400,'Código de confirmación inválido');
@@ -114,7 +114,7 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
       const pending=await client.query<{code_hash:string;attempts:number}>(
         `SELECT r.code_hash,r.attempts FROM v2_cancellation_requests r
          JOIN contacts c ON c.id=r.contact_id
-         WHERE r.id=$1 AND r.appointment_id=$2 AND c.phone_e164=$3
+         WHERE r.id=$1 AND r.appointment_id=$2 AND (c.phone_e164=$3 OR c.whatsapp_user_id=$3)
            AND r.consumed_at IS NULL AND r.expires_at>now() FOR UPDATE OF r`,
         [requestId,id,mobile]
       );
@@ -281,27 +281,43 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
         continue;
       }
       if (event.eventType !== 'message') throw new ApiError(400, 'Tipo de evento inválido');
-      const mobile = phone(event.phone);
+      const mobile = typeof event.phone === 'string' && event.phone
+        ? whatsappRecipient(event.phone) : null;
+      const userId = typeof event.userId === 'string' && /^[A-Z]{2}\.[A-Za-z0-9._-]{1,128}$/.test(event.userId)
+        ? event.userId : null;
+      if (!mobile && !userId) throw new ApiError(400, 'Remitente de WhatsApp inválido');
+      const recipient = mobile ?? userId!;
       const messageType = text(event.messageType, 40);
       const allowed = ['text','button','list','flow_response'].includes(messageType);
       const content = typeof event.body === 'string' ? event.body.trim().slice(0, 4096) : '';
       const interactiveId = typeof event.interactiveId === 'string'
         ? event.interactiveId.trim().slice(0, 200) : '';
       const name = typeof event.name === 'string' && event.name.trim()
-        ? event.name.trim().slice(0, 150) : `Contacto ${mobile}`;
+        ? event.name.trim().slice(0, 150) : 'Contacto WhatsApp';
       const client = await db.connect();
       try {
         await client.query('BEGIN');
-        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [mobile]);
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [recipient]);
         await client.query(
-          `INSERT INTO contacts(full_name,phone_e164) VALUES($1,$2)
-           ON CONFLICT(phone_e164) DO NOTHING`, [name,mobile]
+          `INSERT INTO contacts(full_name,phone_e164,whatsapp_user_id) VALUES($1,$2,$3)
+           ON CONFLICT DO NOTHING`, [name,mobile,userId]
         );
+        const contact = await client.query<{id:string}>(
+          `SELECT id FROM contacts WHERE ($1::text IS NOT NULL AND phone_e164=$1)
+            OR ($2::text IS NOT NULL AND whatsapp_user_id=$2)
+           ORDER BY (whatsapp_user_id=$2) DESC NULLS LAST LIMIT 1`,[mobile,userId]);
+        if (!contact.rowCount) throw new ApiError(409,'Contacto de WhatsApp no encontrado');
+        if (userId) await client.query(
+          `UPDATE contacts SET whatsapp_user_id=$2,updated_at=now()
+           WHERE id=$1 AND whatsapp_user_id IS DISTINCT FROM $2`,[contact.rows[0]!.id,userId]);
+        if (mobile) await client.query(
+          `UPDATE contacts SET phone_e164=$2,updated_at=now()
+           WHERE id=$1 AND phone_e164 IS NULL`,[contact.rows[0]!.id,mobile]);
         const conversation = await client.query<{id:string;contact_id:string;mode:string}>(
           `INSERT INTO conversations(contact_id)
-           SELECT id FROM contacts WHERE phone_e164=$1
+           SELECT id FROM contacts WHERE id=$1
            ON CONFLICT(contact_id,channel) DO UPDATE SET status='open',updated_at=now()
-           RETURNING id,contact_id,mode`, [mobile]
+           RETURNING id,contact_id,mode`, [contact.rows[0]!.id]
         );
         const current = conversation.rows[0]!;
         const inserted = await client.query<{id:string;processing_status:string}>(
@@ -520,7 +536,7 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
         const to=typeof payload.to==='string'?payload.to:null;
         if (to) {
           const conversation=await client.query<{id:string}>(`SELECT v.id FROM conversations v
-            JOIN contacts c ON c.id=v.contact_id WHERE c.phone_e164=$1`,[to]);
+            JOIN contacts c ON c.id=v.contact_id WHERE (c.phone_e164=$1 OR c.whatsapp_user_id=$1)`,[to]);
           if (conversation.rowCount) await client.query(`INSERT INTO messages
             (conversation_id,external_id,direction,body,kind,delivery_status,metadata,consumer_version)
             VALUES($1,$2,'outbound',$3,$4,'sent',$5,2) ON CONFLICT(external_id) DO NOTHING`,

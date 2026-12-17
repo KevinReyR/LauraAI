@@ -3,7 +3,7 @@ import type { Api, Role } from '../api';
 
 type Conversation = {
   id:string; mode:'bot'|'human'; status:'open'|'closed'; assigned_to:string|null;
-  full_name:string; phone_e164:string; last_message:string|null; updated_at:string;
+  full_name:string; phone_e164:string|null; last_message:string|null; updated_at:string;
 };
 type Message = {id:string;direction:'inbound'|'outbound';kind:string;body:string;delivery_status:string;created_at:string};
 type Detail = {conversation:Conversation;messages:Message[]};
@@ -87,7 +87,7 @@ export default function Conversations({api,role,initialConversationId}:{api:Api;
     <section className="conversation panel">
       {!detail ? <div className="empty-state"><h2>Selecciona una conversación</h2><p>Consulta el historial y toma el chat cuando necesites intervenir.</p></div> : <>
         <div className="conversation-head">
-          <div><button className="inbox-back" onClick={()=>{setSelected(null);setDetail(null)}}>← Volver a la bandeja</button><h2>{detail.conversation.full_name}</h2><p className="muted">{detail.conversation.phone_e164}</p></div>
+          <div><button className="inbox-back" onClick={()=>{setSelected(null);setDetail(null)}}>← Volver a la bandeja</button><h2>{detail.conversation.full_name}</h2><p className="muted">{detail.conversation.phone_e164||'Número no compartido por WhatsApp'}</p></div>
           <div className="row gap-sm"><span className={`status ${detail.conversation.mode}`}>{detail.conversation.mode==='human'?'Asesor humano':'Asistente activo'}</span></div>
         </div>
         <div className="conversation-actions">

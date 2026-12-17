@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { Api, Role } from '../api';
 
 type Contact = {
-  id:string;full_name:string;phone_e164:string;email:string|null;
+  id:string;full_name:string;phone_e164:string|null;email:string|null;
   identity_verified_at:string|null;consent_form_date:string|null;consent_verified_at:string|null;
   tags:string[];notes:string|null;updated_at:string;automatic_tags:string[];
   last_interaction:string|null;
@@ -84,7 +84,7 @@ export default function Contacts({api,role,onOpenConversation}:{api:Api;role:Rol
       </div>
       <div className="list-rows">
         {items.map(item=><button key={item.id} className={`list-row ${selected===item.id?'selected':''}`} onClick={()=>{setSelected(item.id);setTags(item.tags.join(', '));setFormDate(item.consent_form_date?.slice(0,10)||'')}}>
-          <span className="contact-list-main"><strong>{item.full_name}</strong><small>{item.phone_e164}</small>
+          <span className="contact-list-main"><strong>{item.full_name}</strong><small>{item.phone_e164||'Número no disponible en WhatsApp'}</small>
             <small>{item.last_interaction?`Última interacción: ${dateTime(item.last_interaction)}`:'Sin interacción por WhatsApp'}</small>
             <span className="contact-tag-line">{item.automatic_tags.slice(0,2).map(tag=><em
               key={tag} className="contact-auto-tag">{tag}</em>)}
@@ -116,7 +116,7 @@ export default function Contacts({api,role,onOpenConversation}:{api:Api;role:Rol
           </div><h3>Etiquetas del equipo</h3><div className="contact-tag-line">
             {contact.tags.length?contact.tags.map(tag=><span className="contact-manual-tag"
               key={tag}>{tag}</span>):<span className="muted">Sin etiquetas manuales</span>}</div></div>
-          <dl className="detail-grid"><div><dt>Celular</dt><dd>{contact.phone_e164}</dd></div><div><dt>Correo</dt><dd>{contact.email||'Sin registrar'}</dd></div><div><dt>Identidad</dt><dd>{contact.identity_verified_at?'Confirmada':'Pendiente'}</dd></div><div><dt>Formulario físico</dt><dd>{contact.consent_verified_at?`Verificado · ${contact.consent_form_date}`:'Pendiente'}</dd></div></dl>
+          <dl className="detail-grid"><div><dt>Celular</dt><dd>{contact.phone_e164||'No compartido por WhatsApp'}</dd></div><div><dt>Correo</dt><dd>{contact.email||'Sin registrar'}</dd></div><div><dt>Identidad</dt><dd>{contact.identity_verified_at?'Confirmada':'Pendiente'}</dd></div><div><dt>Formulario físico</dt><dd>{contact.consent_verified_at?`Verificado · ${contact.consent_form_date}`:'Pendiente'}</dd></div></dl>
           <section className="contact-activity" aria-label="Interacciones con el asistente">
             <div className="contact-section-heading"><h3>Interacciones</h3>{overview?.conversation&&onOpenConversation&&
               <button className="text-button" type="button" onClick={()=>onOpenConversation(overview.conversation!.id)}>

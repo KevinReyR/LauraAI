@@ -455,7 +455,7 @@ const dispatcher=[schedule('V2 Dispatcher Schedule',-900,0),
     authentication:'predefinedCredentialType',nodeCredentialType:'whatsAppApi',
     sendBody:true,specifyBody:'json',
     jsonBody:expr(`JSON.stringify({messaging_product:'whatsapp',
-      to:$json.payload.to.replace(/\\D/g,''),type:'interactive',interactive:{type:'button',
+      to:$json.payload.to.startsWith('+')?$json.payload.to.slice(1):$json.payload.to,type:'interactive',interactive:{type:'button',
       body:{text:$json.payload.text},action:{buttons:$json.payload.buttons.map(button=>({
         type:'reply',reply:{id:button.id,title:button.title} } ))} } })`),options:{}},
     {credentials:{whatsAppApi:{id:'S9LY8NpylUyaqcPm',name:'WhatsApp account'}},

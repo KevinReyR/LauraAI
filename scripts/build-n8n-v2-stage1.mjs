@@ -50,8 +50,9 @@ for(const item of $input.all()) {
       status:status.status}]}});
   }
   for(const message of value.messages||[]) {
-    const digits=String(message.from||'').replace(/\\D/g,'');
-    if(!message.id||!digits) continue;
+    const phone=message.from ? '+'+String(message.from).replace(/\\D/g,'') : null;
+    const userId=message.from_user_id||null;
+    if(!message.id||(!phone&&!userId)) continue;
     const interactive=message.interactive||{};
     const messageType=message.type==='interactive'
       ? (interactive.type==='button_reply'?'button':interactive.type==='list_reply'?'list':'flow_response')
@@ -60,8 +61,8 @@ for(const item of $input.all()) {
       interactive.button_reply?.title||interactive.list_reply?.title||'';
     const interactiveId=interactive.button_reply?.id||interactive.list_reply?.id||'';
     output.push({json:{events:[{eventType:'message',externalId:message.id,
-      phone:'+'+digits,messageType,body,interactiveId,
-      name:value.contacts?.find(c=>c.wa_id===message.from)?.profile?.name||'Contacto WhatsApp'}]}});
+      phone,userId,messageType,body,interactiveId,
+      name:value.contacts?.find(c=>c.wa_id===message.from||c.user_id===userId)?.profile?.name||'Contacto WhatsApp'}]}});
   }
 }
 return output;`),

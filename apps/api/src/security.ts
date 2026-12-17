@@ -86,6 +86,11 @@ export function phone(value: unknown): string {
   return value;
 }
 
+export function whatsappRecipient(value: unknown): string {
+  if (typeof value === 'string' && /^[A-Z]{2}\.[A-Za-z0-9._-]{1,128}$/.test(value)) return value;
+  return phone(value);
+}
+
 export function uuid(value: unknown): string {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
     throw new ApiError(400, 'Identificador inválido');

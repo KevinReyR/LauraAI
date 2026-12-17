@@ -1,18 +1,18 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { randomInt, randomUUID } from 'node:crypto';
 import { db } from '../db.js';
-import { ApiError, phone, requireWorkflow, text, uuid } from '../security.js';
+import { ApiError, whatsappRecipient, requireWorkflow, text, uuid } from '../security.js';
 import { bookAppointment, findAvailability, rescheduleAppointment, validateSlot,
   type Rule } from './appointments.js';
 
 export const v2BookingRoutes:FastifyPluginAsync=async app=>{
   app.get('/integration/v2/appointments',async request=>{
     requireWorkflow(request);
-    const mobile=phone((request.query as {phone?:unknown}).phone);
+    const mobile=whatsappRecipient((request.query as {phone?:unknown}).phone);
     const found=await db.query(`SELECT a.id,a.kind,a.service_id,a.location_id,a.starts_at,
       a.updated_at::text AS appointment_version,
       a.address,s.name AS service_name FROM appointments a JOIN contacts c ON c.id=a.contact_id
-      LEFT JOIN services s ON s.id=a.service_id WHERE c.phone_e164=$1 AND a.status='confirmed'
+      LEFT JOIN services s ON s.id=a.service_id WHERE (c.phone_e164=$1 OR c.whatsapp_user_id=$1) AND a.status='confirmed'
       AND a.starts_at>now() ORDER BY a.starts_at LIMIT 20`,[mobile]);
     return {items:found.rows};
   });
@@ -22,7 +22,7 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
     const body=request.body as {phone?:unknown;conversationId?:unknown;serviceId?:unknown;
       appointmentId?:unknown;kind?:unknown;date?:unknown;locationId?:unknown;
       address?:unknown;coverageZoneId?:unknown};
-    const mobile=phone(body?.phone),conversationId=uuid(body?.conversationId);
+    const mobile=whatsappRecipient(body?.phone),conversationId=uuid(body?.conversationId);
     const kind=text(body?.kind,12);
     if (!['sede','domicilio'].includes(kind)) throw new ApiError(400,'Modalidad inválida');
     const date=text(body?.date,10);
@@ -32,7 +32,7 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
     const address=body.address?text(body.address,300):null;
     const coverageZoneId=body.coverageZoneId?uuid(body.coverageZoneId):null;
     const person=await db.query<{id:string;mode:string}>(`SELECT c.id,v.mode FROM contacts c
-      JOIN conversations v ON v.contact_id=c.id WHERE c.phone_e164=$1 AND v.id=$2`,[mobile,conversationId]);
+      JOIN conversations v ON v.contact_id=c.id WHERE (c.phone_e164=$1 OR c.whatsapp_user_id=$1) AND v.id=$2`,[mobile,conversationId]);
     if (!person.rowCount||person.rows[0]!.mode!=='bot') throw new ApiError(409,'Conversación no disponible');
     let requestedService=serviceId;
     let requestedLocation=locationId;
@@ -83,7 +83,7 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
   app.post('/integration/v2/offers/redeem',async request=>{
     requireWorkflow(request);
     const body=request.body as {phone?:unknown;code?:unknown;conversationId?:unknown};
-    const mobile=phone(body?.phone),conversationId=uuid(body?.conversationId);
+    const mobile=whatsappRecipient(body?.phone),conversationId=uuid(body?.conversationId);
     const code=text(body?.code,6);
     if (!/^\d{6}$/.test(code)) throw new ApiError(400,'Código inválido');
     const client=await db.connect();
@@ -95,7 +95,7 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
         `SELECT o.*,o.appointment_version::text AS appointment_version_text,r.kind,v.mode
          FROM appointment_offers o JOIN contacts c ON c.id=o.contact_id
          JOIN availability_rules r ON r.id=o.rule_id JOIN conversations v ON v.id=o.conversation_id
-         WHERE o.code=$1 AND c.phone_e164=$2 AND o.conversation_id=$3 AND o.consumer_version=2
+         WHERE o.code=$1 AND (c.phone_e164=$2 OR c.whatsapp_user_id=$2) AND o.conversation_id=$3 AND o.consumer_version=2
            AND o.expires_at>now() FOR UPDATE OF o`,[code,mobile,conversationId]);
       const offer=found.rows[0];
       if (!offer) throw new ApiError(404,'Oferta vencida o no encontrada');
@@ -145,7 +145,7 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
     const body=request.body as {phone?:unknown;expectedVersion?:unknown;ruleId?:unknown;
       startsAt?:unknown;address?:unknown;coverageZoneId?:unknown;quoteId?:unknown;
       confirmedTotalCents?:unknown;confirmed?:unknown};
-    const mobile=phone(body?.phone),ruleId=uuid(body?.ruleId);
+    const mobile=whatsappRecipient(body?.phone),ruleId=uuid(body?.ruleId);
     const startsAt=text(body?.startsAt,40),version=text(body?.expectedVersion,60);
     const address=body.address?text(body.address,300):null;
     const zoneId=body.coverageZoneId?uuid(body.coverageZoneId):null;
@@ -157,7 +157,7 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
       await client.query('BEGIN');
       const current=await client.query<{id:string;service_id:string|null;kind:string}>(
         `SELECT a.id,a.service_id,a.kind FROM appointments a
-         JOIN contacts c ON c.id=a.contact_id WHERE a.id=$1 AND c.phone_e164=$2
+         JOIN contacts c ON c.id=a.contact_id WHERE a.id=$1 AND (c.phone_e164=$2 OR c.whatsapp_user_id=$2)
            AND a.status='confirmed' AND a.starts_at>now() AND a.updated_at=$3
            AND a.v2_home_visit_id IS NULL
          FOR UPDATE OF a`,[appointmentId,mobile,version]);
@@ -178,7 +178,7 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
         if(!eligible.rowCount) throw new ApiError(409,'Domicilio no habilitado');
       }
       const lockedQuote=await client.query(`SELECT q.id FROM v2_quotes q
-        JOIN contacts c ON c.id=q.contact_id WHERE q.id=$1 AND c.phone_e164=$2
+        JOIN contacts c ON c.id=q.contact_id WHERE q.id=$1 AND (c.phone_e164=$2 OR c.whatsapp_user_id=$2)
           AND q.status='draft' AND q.expires_at>now()
           AND NOT EXISTS(SELECT 1 FROM v2_quote_items other
             WHERE other.quote_id=q.id AND other.service_id<>$3)
@@ -191,7 +191,7 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
          FROM v2_quotes q JOIN contacts c ON c.id=q.contact_id
          JOIN v2_quote_items i ON i.quote_id=q.id
          LEFT JOIN v2_coverage_zones z ON z.id=$5 AND z.active=true
-         WHERE q.id=$1 AND c.phone_e164=$2 AND q.status='draft'
+         WHERE q.id=$1 AND (c.phone_e164=$2 OR c.whatsapp_user_id=$2) AND q.status='draft'
            AND q.expires_at>now() AND i.service_id=$3
            AND ($4='sede' OR z.id IS NOT NULL)
          GROUP BY q.id,z.fee_cents`,[quoteId,mobile,appointment.service_id,rule.kind,zoneId]);
@@ -240,7 +240,7 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
     const appointmentId=uuid((request.params as {id:string}).id);
     const body=request.body as {phone?:unknown;expectedVersion?:unknown;quoteId?:unknown;
       confirmedTotalCents?:unknown;confirmed?:unknown};
-    const mobile=phone(body?.phone),version=text(body?.expectedVersion,60);
+    const mobile=whatsappRecipient(body?.phone),version=text(body?.expectedVersion,60);
     const quoteId=uuid(body?.quoteId);
     if(body.confirmed!==true||!Number.isSafeInteger(body.confirmedTotalCents)||
       Number(body.confirmedTotalCents)<0) throw new ApiError(400,'Confirma los exámenes y el total');
@@ -250,7 +250,7 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
       const found=await client.query<{id:string;kind:string;service_id:string|null;
         v2_coverage_zone_id:string|null}>(`SELECT a.id,a.kind,a.service_id,
           a.v2_coverage_zone_id FROM appointments a JOIN contacts c ON c.id=a.contact_id
-          WHERE a.id=$1 AND c.phone_e164=$2 AND a.status='confirmed'
+          WHERE a.id=$1 AND (c.phone_e164=$2 OR c.whatsapp_user_id=$2) AND a.status='confirmed'
             AND a.starts_at>now() AND a.updated_at=$3
             AND a.v2_home_visit_id IS NULL FOR UPDATE OF a`,
         [appointmentId,mobile,version]);
@@ -258,7 +258,7 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
       if(!appointment) throw new ApiError(409,'La cita cambió o pertenece a una visita compartida');
       const quote=await client.query<{id:string;modality:string;coverage_zone_id:string|null}>(
         `SELECT q.id,q.modality,q.coverage_zone_id FROM v2_quotes q
-         JOIN contacts c ON c.id=q.contact_id WHERE q.id=$1 AND c.phone_e164=$2
+         JOIN contacts c ON c.id=q.contact_id WHERE q.id=$1 AND (c.phone_e164=$2 OR c.whatsapp_user_id=$2)
            AND q.status='draft' AND q.expires_at>now() FOR UPDATE OF q`,[quoteId,mobile]);
       if(!quote.rowCount||quote.rows[0]!.modality!==appointment.kind)
         throw new ApiError(409,'Cotización no vigente para esta modalidad');

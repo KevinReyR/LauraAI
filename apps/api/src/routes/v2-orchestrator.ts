@@ -184,7 +184,8 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       const current=message.rows[0]!;
       const conversation=await client.query<{contact_id:string;mode:string;phone_e164:string;
         full_name:string;booking_name_confirmed_at:Date|null}>(
-        `SELECT v.contact_id,v.mode,c.phone_e164,c.full_name,c.booking_name_confirmed_at
+        `SELECT v.contact_id,v.mode,COALESCE(c.phone_e164,c.whatsapp_user_id) AS phone_e164,
+          c.full_name,c.booking_name_confirmed_at
          FROM conversations v JOIN contacts c ON c.id=v.contact_id
          WHERE v.id=$1 FOR UPDATE OF v`,[current.conversation_id]);
       const person=conversation.rows[0]!;

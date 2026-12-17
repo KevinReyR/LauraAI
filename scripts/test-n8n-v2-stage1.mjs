@@ -24,6 +24,14 @@ assert.equal(normalized[0].json.events[0].body,'Hola');
 assert.equal(normalized[1].json.events[0].interactiveId,'BOOK');
 assert.equal(normalized[1].json.events[0].messageType,'button');
 assert.equal(normalized[2].json.events[0].messageType,'image');
+const usernameNormalized=await run(normalize,[{json:{
+  contacts:[{user_id:'CO.1794829331833954',profile:{name:'Paciente'}}],
+  messages:[{id:'wa-username',from_user_id:'CO.1794829331833954',
+    type:'text',text:{body:'Hola'}}]
+}}]);
+assert.equal(usernameNormalized.length,1);
+assert.equal(usernameNormalized[0].json.events[0].phone,null);
+assert.equal(usernameNormalized[0].json.events[0].userId,'CO.1794829331833954');
 assert.ok(!normalize.parameters.jsCode.includes('.first()'));
 const recorded=await run(gateway.nodes.find(n=>n.name==='Registered Events'),[
   {json:{items:[{externalId:'wa-1'},{externalId:'wa-2'}]}}

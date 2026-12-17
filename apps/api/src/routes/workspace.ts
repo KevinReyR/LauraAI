@@ -12,7 +12,7 @@ function day(value: unknown): string {
 }
 
 type DirectoryRow = {
-  id: string; full_name: string; phone_e164: string; email: string | null;
+  id: string; full_name: string; phone_e164: string | null; email: string | null;
   identity_verified_at: string | null; consent_form_date: string | null;
   consent_verified_at: string | null; tags: string[]; notes: string | null;
   updated_at: string; appointment_soon: boolean; request_active: boolean;

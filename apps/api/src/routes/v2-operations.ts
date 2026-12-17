@@ -83,7 +83,7 @@ export const v2OperationsRoutes:FastifyPluginAsync=async app=>{
     const quoteId=uuid(body?.quoteId),version=text(body?.appointmentVersion,60);
     if(body.confirmed!==true||!validCents(body.confirmedTotalCents))
       throw new ApiError(400,'Confirma el total de la cotización');
-    const contact=await db.query<{phone_e164:string}>(`SELECT c.phone_e164
+    const contact=await db.query<{phone_e164:string}>(`SELECT COALESCE(c.phone_e164,c.whatsapp_user_id) AS phone_e164
       FROM appointments a JOIN contacts c ON c.id=a.contact_id WHERE a.id=$1`,[id]);
     if(!contact.rowCount) throw new ApiError(404,'Cita no encontrada');
     const result=await app.inject({method:'POST',

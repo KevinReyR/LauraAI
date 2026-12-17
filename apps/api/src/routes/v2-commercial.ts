@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { db } from '../db.js';
-import { ApiError, phone, requireStaff, requireWorkflow, text, uuid } from '../security.js';
+import { ApiError, whatsappRecipient, requireStaff, requireWorkflow, text, uuid } from '../security.js';
 import {catalogReferences,searchCatalogReferences} from './v2-catalog-reference.js';
 
 const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
@@ -155,7 +155,7 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
     requireWorkflow(request);
     const body=request.body as {quoteId?:unknown;phone?:unknown;municipality?:unknown;
       neighborhood?:unknown;address?:unknown};
-    const quoteId=uuid(body?.quoteId),mobile=phone(body?.phone);
+    const quoteId=uuid(body?.quoteId),mobile=whatsappRecipient(body?.phone);
     const municipality=text(body?.municipality,100),neighborhood=text(body?.neighborhood,100);
     const address=text(body?.address,300);
     const client=await db.connect();
@@ -163,7 +163,7 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
       await client.query('BEGIN');
       const quote=await client.query(
         `SELECT q.id FROM v2_quotes q JOIN contacts c ON c.id=q.contact_id
-         WHERE q.id=$1 AND c.phone_e164=$2 AND q.modality='domicilio'
+         WHERE q.id=$1 AND (c.phone_e164=$2 OR c.whatsapp_user_id=$2) AND q.modality='domicilio'
            AND q.status='draft' AND q.expires_at>now() FOR UPDATE OF q`,
         [quoteId,mobile]
       );
@@ -330,13 +330,13 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
   app.post('/integration/v2/quotes',async request=>{
     requireWorkflow(request);
     const body=request.body as {phone?:unknown;conversationId?:unknown;modality?:unknown};
-    const mobile=phone(body?.phone);
+    const mobile=whatsappRecipient(body?.phone);
     const modality=body.modality??'sede';
     if(!['sede','domicilio'].includes(String(modality))) throw new ApiError(400,'Modalidad inválida');
     const conversationId=body.conversationId?uuid(body.conversationId):null;
     const created=await db.query<{id:string}>(
       `INSERT INTO v2_quotes(contact_id,conversation_id,modality)
-       SELECT c.id,$2,$3 FROM contacts c WHERE c.phone_e164=$1
+       SELECT c.id,$2,$3 FROM contacts c WHERE (c.phone_e164=$1 OR c.whatsapp_user_id=$1)
          AND ($2::uuid IS NULL OR EXISTS(SELECT 1 FROM conversations v
            WHERE v.id=$2 AND v.contact_id=c.id)) RETURNING id`,
       [mobile,conversationId,modality]
@@ -348,10 +348,10 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
   app.get('/integration/v2/quotes/:id',async request=>{
     requireWorkflow(request);
     const id=uuid((request.params as {id:string}).id);
-    const mobile=phone((request.query as {phone?:unknown}).phone);
+    const mobile=whatsappRecipient((request.query as {phone?:unknown}).phone);
     const found=await db.query(
       `SELECT 1 FROM v2_quotes q JOIN contacts c ON c.id=q.contact_id
-       WHERE q.id=$1 AND c.phone_e164=$2`,[id,mobile]
+       WHERE q.id=$1 AND (c.phone_e164=$2 OR c.whatsapp_user_id=$2)`,[id,mobile]
     );
     if(!found.rowCount) throw new ApiError(404,'Cotización no encontrada');
     return quoteSummary(id);
@@ -361,14 +361,14 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
     requireWorkflow(request);
     const id=uuid((request.params as {id:string}).id);
     const body=request.body as {phone?:unknown;serviceId?:unknown;action?:unknown};
-    const mobile=phone(body?.phone),serviceId=uuid(body?.serviceId);
+    const mobile=whatsappRecipient(body?.phone),serviceId=uuid(body?.serviceId);
     if(!['add','remove'].includes(String(body?.action))) throw new ApiError(400,'Acción inválida');
     const client=await db.connect();
     try{
       await client.query('BEGIN');
       const quote=await client.query(
         `SELECT q.id FROM v2_quotes q JOIN contacts c ON c.id=q.contact_id
-         WHERE q.id=$1 AND c.phone_e164=$2 AND q.status='draft' AND q.expires_at>now()
+         WHERE q.id=$1 AND (c.phone_e164=$2 OR c.whatsapp_user_id=$2) AND q.status='draft' AND q.expires_at>now()
          FOR UPDATE OF q`,[id,mobile]
       );
       if(!quote.rowCount) throw new ApiError(409,'Cotización vencida o no encontrada');
