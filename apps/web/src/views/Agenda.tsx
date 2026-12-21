@@ -37,11 +37,7 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
   const [editExamsId,setEditExamsId] = useState<string|null>(null);
   const [selectedExamIds,setSelectedExamIds] = useState<string[]>([]);
   const [examQuote,setExamQuote] = useState<ExamQuote|null>(null);
-  const [ruleWeekday,setRuleWeekday] = useState('1');
-  const [ruleStart,setRuleStart] = useState('08:00');
-  const [ruleEnd,setRuleEnd] = useState('17:00');
-  const [ruleLength,setRuleLength] = useState('30');
-  const [ruleCapacity,setRuleCapacity] = useState('1');
+
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
   const [homeRevision,setHomeRevision] = useState(0);
@@ -72,18 +68,6 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
     }else if (serviceId) params.set('serviceId',serviceId);
     void api.get<{items:Slot[]}>(`/availability?${params}`).then(result=>setSlots(result.items)).catch(cause=>setError((cause as Error).message));
   },[api,kind,date,locationId,serviceId,rescheduleId,rules.length,appointments]);
-
-  async function saveRule(event:FormEvent) {
-    event.preventDefault();setError('');setNotice('');
-    try {
-      await api.post('/availability-rules',{
-        kind,locationId:kind==='sede'?locationId:null,serviceId:serviceId||null,
-        weekday:Number(ruleWeekday),startTime:ruleStart,endTime:ruleEnd,
-        slotMinutes:Number(ruleLength),capacity:Number(ruleCapacity)
-      });
-      await load();setNotice('Cupos guardados.');
-    } catch(cause) {setError((cause as Error).message);}
-  }
 
   async function book(event:FormEvent) {
     event.preventDefault();setError('');setNotice('');
@@ -200,12 +184,7 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
       </section>
       <section className="panel padded">
         <div className="panel-heading"><div><p className="eyebrow">Configuración</p><h2>Horarios y cupos</h2></div></div>
-        <form className="stack gap-md" onSubmit={saveRule}>
-          <div className="form-grid"><label>Día<select value={ruleWeekday} onChange={e=>setRuleWeekday(e.target.value)}>{weekdays.map((day,index)=><option key={day} value={index}>{day}</option>)}</select></label><label>Cupos simultáneos<input type="number" min="1" max="100" value={ruleCapacity} onChange={e=>setRuleCapacity(e.target.value)} /></label></div>
-          <div className="form-grid"><label>Inicio<input type="time" value={ruleStart} onChange={e=>setRuleStart(e.target.value)} /></label><label>Fin<input type="time" value={ruleEnd} onChange={e=>setRuleEnd(e.target.value)} /></label></div>
-          <label>Minutos por cupo<input type="number" min="10" max="240" value={ruleLength} onChange={e=>setRuleLength(e.target.value)} /></label>
-          <button className="secondary">Agregar regla para {kind==='sede'?'la sede':'domicilios'}</button>
-        </form>
+        <p>Los horarios y cupos se actualizan desde Contenido → Sedes.</p>
         <div className="rule-list">{rules.map(rule=><div key={rule.id} className="rule-row"><strong>{rule.kind==='sede'?'Sede':'Domicilio'} · {weekdays[rule.weekday]}</strong><span>{rule.start_time.slice(0,5)}–{rule.end_time.slice(0,5)} · {rule.capacity} cupo(s)</span></div>)}</div>
       </section>
     </div>}

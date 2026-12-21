@@ -1308,6 +1308,34 @@ try {
   const moveDone=await processForPhone(movePhone,moveButton.title,{},null,moveButton.id);
   assert.match(moveDone.response,/reprogramada/);
   assert.equal(await checkTime(),tomorrow+'T15:00:00.000Z');
+  const checkDate=nextDate(18);
+  const dayKey=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'][weekday(checkDate)]!;
+  const authHeaders={authorization:'Bearer '+adminSession};
+  const createdSite=await app.inject({method:'POST',url:'/api/locations',headers:authHeaders,
+    payload:{name:'Sede jornadas',address:'Carrera 32',hours:{[dayKey]:'07:00-12:00 / 14:00-16:30'},capacity:1}});
+  assert.equal(createdSite.statusCode,201,createdSite.body);
+  const siteId=createdSite.json().id;
+  const getSlots=async()=> (await findAvailability({kind:'sede',locationId:siteId,date:checkDate})).items;
+  const windows=await getSlots();
+  assert.equal(windows.length,15);
+  assert.equal(windows[10].starts_at.toISOString().slice(11,16),'19:00');
+  const changeHours=(value:string)=>app.inject({method:'PATCH',url:'/api/locations/'+siteId,
+    headers:authHeaders,payload:{hours:{[dayKey]:value}}});
+  assert.equal((await changeHours('07:00-12:00 / 11:00-13:00')).statusCode,400);
+  await db.query("INSERT INTO appointments(contact_id,service_id,kind,location_id,rule_id,starts_at,ends_at) VALUES($1,$2,'sede',$3,$4,$5,$6)",
+    [first.message.contactId,service,siteId,windows[0].rule_id,windows[0].starts_at,windows[1].starts_at]);
+  for(let i=0;i<2;i++){
+    await changeHours('06:30-08:00');
+    assert.equal((await getSlots()).length,2);
+  }
+  const mobileChange=await app.inject({method:'PATCH',url:'/api/home-schedule',headers:authHeaders,
+    payload:{hours:{[dayKey]:'15:00-16:00'},capacity:1,slotMinutes:20}});
+  assert.ok(mobileChange.statusCode<300,mobileChange.body);
+  assert.equal((await findAvailability({kind:'domicilio',date:checkDate})).items.length,3);
+  assert.equal((await getSlots()).length,2);
+  await changeHours('Cerrado');
+  assert.equal((await getSlots()).length,0);
+  process.stdout.write('Schedule synchronization passed.\n');
   process.stdout.write('Reschedule with relative date and exact time passed.\n');
   process.stdout.write('Human handoff and V2 delivery passed.\n');
   process.stdout.write('Consent integration passed.\n');

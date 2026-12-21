@@ -36,7 +36,7 @@ export function classifyV2(value: string): Intent[] {
     intents.push(has(input,/\b(domicilio|casa)\b/)?'home_booking':'onsite_booking');
   if (has(input,/\b(resultado|pdf|informe)\b/)) intents.push('results_query');
   if (has(input,/\b(precio|costo|tarifa|cuanto cuesta|cuanto vale|cotiz\w*|examen(?:es)?|hemogramas?|glucosa|creatinina|paquetes?|electrocardiogramas?|laboratorio clinico)\b/)) intents.push('exam_search');
-  if (has(input,/\b(horario|sede|ubicacion|direccion|medio de pago|convenio|preparacion)\b/)) intents.push('faq');
+  if (has(input,/\b(horarios?|sede|ubicacion|direccion|medio de pago|convenio|preparacion)\b/)) intents.push('faq');
   if (!intents.length && has(input,/^(?:[¡!., ]*hola[!., ]*)?(?:buenos dias|buen dia|buenas|buenas tardes|saludos|hola)[!., ]*$/)) intents.push('greeting');
   if(intents.includes('exam_search')&&intents.some(x=>x==='onsite_booking'||x==='home_booking')&&
       /\b(precio|costo|tarifa|cuanto cuesta|cuanto vale)\b/.test(input))
@@ -283,7 +283,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
           ['onsite_booking','home_booking'].includes(state.current_intent??''))
         intents=[state.current_intent as Intent];
       if (['onsite_booking','home_booking'].includes(state.current_intent??'') &&
-          ['exam_search','faq'].includes(intents[0]!) && !/\b(precio|cuanto cuesta|horario|preparacion)\b/.test(input))
+          ['exam_search','faq'].includes(intents[0]!) && !/\b(precio|cuanto cuesta|horarios?|preparacion)\b/.test(input))
         intents=[state.current_intent as Intent];
       const geo=/domicilio|en mi casa|a mi casa/.test(input)||state.selected_modality==='domicilio'||intents.includes('home_booking')?await live(client):null;
       const pin=current.metadata.point as number[]|undefined;
@@ -298,6 +298,9 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         (moreSlots||String(current.metadata.interactiveId??'').startsWith('offer:')||
           (direct[0]==='unknown'&&(period||desiredMinutes(input)!==null||dateFromMessage(input))));
       if(slotReply&&!code)intents=[state.current_intent as Intent];
+      const homeHoursQuery=/\bdomicilios?\b/.test(input)&&/\bhorarios?\b/.test(input)&&
+        !/\b(mas|otros|agendar|reservar|cita|reprogramar|hoy|manana|cancelar|asesor|recepcion)\b/.test(input);
+      if(homeHoursQuery)intents=['faq'];
       if(acceptedHandoff)intents=['human_handoff'];
       let response='';
       let newBooking:string|undefined;
@@ -306,7 +309,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       const pausedBooking=(state.current_intent==='onsite_booking'||
         state.current_intent==='home_booking')&&
         ['exam_search','faq','results_query'].includes(nextIntent)&&
-        /\b(precio|cuanto cuesta|horario|preparacion|resultados?|demor\w*|entrega)\b/.test(input);
+        /\b(precio|cuanto cuesta|horarios?|preparacion|resultados?|demor\w*|entrega)\b/.test(input);
       let stage='idle';
       let appointmentId=state.appointment_id;
       let requestedDate: string|null=null;
@@ -988,7 +991,11 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
           }
         }
       } else if (nextIntent==='faq') {
-        if (/\b(sede|ubicacion|direccion|horario)\b/.test(input)||
+        if(homeHoursQuery){
+          const hours=(await client.query('SELECT hours FROM home_schedule')).rows[0]?.hours;
+          response='Horarios de domicilios\n'+['lunes','martes','miércoles','jueves','viernes','sábado','domingo']
+            .map(day=>day+': '+(hours?.[day]??'Cerrado')).join('\n');
+        } else if (/\b(sede|ubicacion|direccion|horarios?)\b/.test(input)||
             (topic?.kind==='location'&&followup(current.body))) {
           const places=await client.query<{name:string;address:string;hours:Record<string,string>}>(
             `SELECT name,address,hours FROM locations WHERE active=true ORDER BY name LIMIT 10`);

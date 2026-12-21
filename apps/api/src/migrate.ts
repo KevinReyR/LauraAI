@@ -32,6 +32,7 @@ const whatsappIdsPath = fileURLToPath(new URL('../../../db/014_whatsapp_user_ids
 await db.query(await readFile(whatsappIdsPath, 'utf8'));
 await db.query(await readFile(new URL('../../../db/015_maps.sql',import.meta.url),'utf8'));
 await db.query(await readFile(new URL('../../../db/016_consent.sql',import.meta.url),'utf8'));
+await db.query(await readFile(new URL('../../../db/017_schedules.sql',import.meta.url),'utf8'));
 
 const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
 const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;

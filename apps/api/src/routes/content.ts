@@ -30,7 +30,26 @@ function locationHours(value: unknown): Record<string,string> {
     !days.has(day) || typeof entry !== 'string' || entry.length > 50 || !entry.trim())) {
     throw new ApiError(400,'Cada horario debe indicar un día y una franja');
   }
-  return hours as Record<string,string>;
+  const normalized:Record<string,string>={};
+  for(const day of days){
+    const raw=String(hours[day]??'Cerrado').trim();
+    if(/^cerrado$/i.test(raw)){normalized[day]='Cerrado';continue;}
+    let previous='';
+    normalized[day]=raw.split('/').map(range=>{
+      const valid=range.trim().match(/^((?:[01]\d|2[0-3]):[0-5]\d)\s*[-–]\s*((?:[01]\d|2[0-3]):[0-5]\d)$/);
+      if(!valid||valid[1]!>=valid[2]!||valid[1]!<previous)
+        throw new ApiError(400,'Revisa el horario del '+day+'. Usa HH:MM-HH:MM, en orden y sin cruces.');
+      previous=valid[2]!;
+      return valid[1]+'-'+valid[2];
+    }).join(' / ');
+  }
+  return normalized;
+}
+
+function setting(value:unknown,min:number,max:number){
+  const n=Number(value);
+  if(!Number.isInteger(n)||n<min||n>max)throw new ApiError(400,'Revisa los minutos y los cupos simultáneos');
+  return n;
 }
 
 export const contentRoutes: FastifyPluginAsync = async (app) => {
@@ -82,6 +101,20 @@ export const contentRoutes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
+  app.get('/home-schedule',async request=>{
+    await requireStaff(request);
+    return (await db.query('SELECT hours,slot_minutes,capacity FROM home_schedule')).rows[0];
+  });
+  app.patch('/home-schedule',async request=>{
+    const actor=await requireStaff(request,['administracion']);
+    const body=request.body as Record<string,unknown>;
+    const hours=locationHours(body.hours);
+    await db.query('UPDATE home_schedule SET hours=$1,slot_minutes=$2,capacity=$3 WHERE singleton',
+      [JSON.stringify(hours),setting(body.slotMinutes,10,240),setting(body.capacity,1,100)]);
+    await audit(actor.id,'home_schedule.update','home_schedule',null);
+    return {ok:true};
+  });
+
   app.get('/locations', async (request) => {
     await requireStaff(request);
     const rows = await db.query('SELECT * FROM locations ORDER BY name');
@@ -93,8 +126,8 @@ export const contentRoutes: FastifyPluginAsync = async (app) => {
     const body = request.body as Record<string,unknown>;
     const hours = locationHours(body.hours || {});
     const result = await db.query<{id:string}>(
-      'INSERT INTO locations (name,address,hours,is_test) VALUES ($1,$2,$3,true) RETURNING id',
-      [text(body.name, 150), text(body.address, 300), JSON.stringify(hours)]
+      'INSERT INTO locations (name,address,hours,is_test,slot_minutes,capacity) VALUES ($1,$2,$3,false,$4,$5) RETURNING id',
+      [text(body.name, 150), text(body.address, 300), JSON.stringify(hours),setting(body.slotMinutes??30,10,240),setting(body.capacity??2,1,100)]
     );
     await audit(actor.id, 'location.create', 'location', result.rows[0]!.id);
     return reply.code(201).send({ id: result.rows[0]!.id });
@@ -108,6 +141,8 @@ export const contentRoutes: FastifyPluginAsync = async (app) => {
     const values: unknown[] = [];
     if ('name' in body) { values.push(text(body.name,150)); fields.push(`name=$${values.length}`); }
     if ('address' in body) { values.push(text(body.address,300)); fields.push(`address=$${values.length}`); }
+    if ('capacity' in body) {values.push(setting(body.capacity,1,100));fields.push(`capacity=$${values.length}`);}
+    if ('slotMinutes' in body) {values.push(setting(body.slotMinutes,10,240));fields.push(`slot_minutes=$${values.length}`);}
     if ('hours' in body) {
       values.push(JSON.stringify(locationHours(body.hours))); fields.push(`hours=$${values.length}`);
     }

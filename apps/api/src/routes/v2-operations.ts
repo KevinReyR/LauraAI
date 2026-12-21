@@ -199,10 +199,10 @@ export const v2OperationsRoutes:FastifyPluginAsync=async app=>{
       const fee=Number(zone.rows[0]!.fee_cents);
       if(!validCents(fee)) throw new ApiError(409,'Tarifa no disponible');
       const occupied=await client.query<{count:string}>(`SELECT ((SELECT count(*)
-        FROM appointments WHERE rule_id=$1 AND starts_at=$2 AND status='confirmed'
+        FROM appointments WHERE rule_id=ANY(schedule_rules($1)) AND starts_at<$3 AND ends_at>$2 AND status='confirmed'
           AND v2_home_visit_id IS NULL)
-        +(SELECT count(*) FROM v2_home_visits WHERE rule_id=$1 AND starts_at=$2
-          AND status='confirmed'))::text AS count`,[ruleId,start]);
+        +(SELECT count(*) FROM v2_home_visits WHERE rule_id=ANY(schedule_rules($1)) AND starts_at<$3 AND ends_at>$2
+          AND status='confirmed'))::text AS count`,[ruleId,start,new Date(start.getTime()+rule.slot_minutes*60000)]);
       if(Number(occupied.rows[0]!.count)>=rule.capacity)
         throw new ApiError(409,'La franja domiciliaria está llena');
       const shares=patients.map((_,index)=>Math.floor(fee/patients.length)+

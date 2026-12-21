@@ -206,11 +206,11 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
       if(!quote.rowCount||Number(quote.rows[0]!.total_cents)!==body.confirmedTotalCents)
         throw new ApiError(409,'Cotización o total vigente no coincide');
       const occupied=await client.query<{count:string}>(`SELECT ((SELECT count(*) FROM appointments
-        WHERE rule_id=$1 AND starts_at=$2 AND status='confirmed'
+        WHERE rule_id=ANY(schedule_rules($1)) AND starts_at<$4 AND ends_at>$2 AND status='confirmed'
           AND v2_home_visit_id IS NULL AND id<>$3)
-        +(SELECT count(*) FROM v2_home_visits WHERE rule_id=$1 AND starts_at=$2
+        +(SELECT count(*) FROM v2_home_visits WHERE rule_id=ANY(schedule_rules($1)) AND starts_at<$4 AND ends_at>$2
           AND status='confirmed'))::text AS count`,
-        [ruleId,start,appointmentId]);
+        [ruleId,start,appointmentId,new Date(start.getTime()+rule.slot_minutes*60000)]);
       if(Number(occupied.rows[0]!.count)>=rule.capacity) throw new ApiError(409,'Cupo lleno');
       const end=new Date(start.getTime()+rule.slot_minutes*60000);
       await client.query(`UPDATE appointments SET kind=$2,location_id=$3,rule_id=$4,

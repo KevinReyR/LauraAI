@@ -27,11 +27,11 @@ export async function findAvailability(query: AvailabilityQuery) {
     throw new ApiError(400,'Duración inválida');
   const rows = await db.query(
     `SELECT r.id AS rule_id,r.kind,r.location_id,r.service_id,r.slot_minutes,r.capacity,slots.starts_at,
-     ((SELECT count(*)::int FROM appointments a WHERE a.rule_id=r.id
+     ((SELECT count(*)::int FROM appointments a WHERE a.rule_id=ANY(schedule_rules(r.id))
        AND a.starts_at<slots.starts_at+make_interval(mins=>GREATEST($5,r.slot_minutes))
        AND a.ends_at>slots.starts_at
        AND a.status='confirmed' AND a.v2_home_visit_id IS NULL)
-      +(SELECT count(*)::int FROM v2_home_visits h WHERE h.rule_id=r.id
+      +(SELECT count(*)::int FROM v2_home_visits h WHERE h.rule_id=ANY(schedule_rules(r.id))
        AND h.starts_at<slots.starts_at+make_interval(mins=>GREATEST($5,r.slot_minutes))
        AND h.ends_at>slots.starts_at AND h.status='confirmed')) AS used
      FROM availability_rules r
@@ -45,7 +45,7 @@ export async function findAvailability(query: AvailabilityQuery) {
        AND (r.service_id IS NULL OR r.service_id=$4::uuid)
        AND slots.starts_at+make_interval(mins=>GREATEST($5,r.slot_minutes))
          <=(($2::date+r.end_time) AT TIME ZONE 'America/Bogota')
-       AND slots.starts_at>now() ORDER BY slots.starts_at LIMIT 200`,
+       AND slots.starts_at>=now()+interval '5 minutes' ORDER BY slots.starts_at LIMIT 200`,
     [query.kind, query.date, query.locationId ? uuid(query.locationId) : null,
      query.serviceId ? uuid(query.serviceId) : null,duration]
   );
@@ -111,7 +111,7 @@ export async function bookAppointment(input: Booking, actorId: string|null, tran
       'SELECT * FROM availability_rules WHERE id=$1 AND active=true FOR UPDATE', [ruleId]
     );
     const rule = found.rows[0];
-    if (!rule) throw new ApiError(404, 'Cupo no encontrado');
+    if (!rule) throw new ApiError(409, 'El horario cambió. Solicita nuevos cupos.');
     const duration=Math.max(input.durationMinutes??rule.slot_minutes,rule.slot_minutes);
     const start = validateSlot(rule, input.startsAt,duration);
     if (rule.service_id && rule.service_id !== serviceId) throw new ApiError(409, 'El cupo corresponde a otro servicio');
@@ -126,9 +126,9 @@ export async function bookAppointment(input: Booking, actorId: string|null, tran
       }
     }
     const occupied = await client.query<{count:string}>(
-      `SELECT ((SELECT count(*) FROM appointments WHERE rule_id=$1 AND starts_at<$3 AND ends_at>$2
+      `SELECT ((SELECT count(*) FROM appointments WHERE rule_id=ANY(schedule_rules($1)) AND starts_at<$3 AND ends_at>$2
         AND status='confirmed' AND v2_home_visit_id IS NULL)
-        +(SELECT count(*) FROM v2_home_visits WHERE rule_id=$1 AND starts_at<$3
+        +(SELECT count(*) FROM v2_home_visits WHERE rule_id=ANY(schedule_rules($1)) AND starts_at<$3
         AND ends_at>$2 AND status='confirmed'))::text AS count`,
       [ruleId, start,new Date(start.getTime()+duration*60_000)]
     );
@@ -201,9 +201,9 @@ export async function rescheduleAppointment(id: string, ruleId: string, startsAt
     const duration=Number(original.rows[0]!.duration_minutes);
     const start = validateSlot(rule, startsAt,duration);
     const occupied = await client.query<{count:string}>(
-      `SELECT ((SELECT count(*) FROM appointments WHERE rule_id=$1 AND starts_at<$4 AND ends_at>$2
+      `SELECT ((SELECT count(*) FROM appointments WHERE rule_id=ANY(schedule_rules($1)) AND starts_at<$4 AND ends_at>$2
         AND status='confirmed' AND v2_home_visit_id IS NULL AND id<>$3)
-        +(SELECT count(*) FROM v2_home_visits WHERE rule_id=$1 AND starts_at<$4
+        +(SELECT count(*) FROM v2_home_visits WHERE rule_id=ANY(schedule_rules($1)) AND starts_at<$4
         AND ends_at>$2 AND status='confirmed'))::text AS count`,
       [ruleId, start, id,new Date(start.getTime()+duration*60_000)]
     );
@@ -230,36 +230,13 @@ export async function rescheduleAppointment(id: string, ruleId: string, startsAt
 export const appointmentRoutes: FastifyPluginAsync = async (app) => {
   app.get('/availability-rules', async (request) => {
     await requireStaff(request, ['administracion','recepcion']);
-    const rows = await db.query('SELECT * FROM availability_rules ORDER BY kind,weekday,start_time');
+    const rows = await db.query('SELECT * FROM availability_rules WHERE active ORDER BY kind,weekday,start_time');
     return { items: rows.rows };
   });
 
-  app.post('/availability-rules', async (request, reply) => {
-    const actor = await requireStaff(request, ['administracion','recepcion']);
-    const body = request.body as Record<string,unknown>;
-    const kind = text(body.kind, 20);
-    if (!['sede','domicilio'].includes(kind)) throw new ApiError(400, 'Tipo de agenda inválido');
-    const weekday = Number(body.weekday);
-    const slot = Number(body.slotMinutes);
-    const capacity = Number(body.capacity);
-    if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6 ||
-        !Number.isInteger(slot) || slot < 10 || slot > 240 ||
-        !Number.isInteger(capacity) || capacity < 1 || capacity > 100) throw new ApiError(400, 'Regla de cupos inválida');
-    const startTime = text(body.startTime, 5);
-    const endTime = text(body.endTime, 5);
-    if (!/^\d{2}:\d{2}$/.test(startTime) || !/^\d{2}:\d{2}$/.test(endTime) || startTime >= endTime) {
-      throw new ApiError(400, 'Horario inválido');
-    }
-    const locationId = body.locationId ? uuid(body.locationId) : null;
-    if (kind === 'sede' && !locationId) throw new ApiError(400, 'Selecciona una sede');
-    const serviceId = body.serviceId ? uuid(body.serviceId) : null;
-    const result = await db.query<{id:string}>(
-      `INSERT INTO availability_rules (kind,service_id,location_id,weekday,start_time,end_time,slot_minutes,capacity)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-      [kind, serviceId, locationId, weekday, startTime, endTime, slot, capacity]
-    );
-    await audit(actor.id, 'availability.create', 'availability_rule', result.rows[0]!.id);
-    return reply.code(201).send({ id: result.rows[0]!.id });
+  app.post('/availability-rules',async request=>{
+    await requireStaff(request,['administracion','recepcion']);
+    throw new ApiError(409,'Los horarios se gestionan en Contenido → Sedes.');
   });
 
   app.get('/availability', async (request) => {
