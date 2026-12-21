@@ -29,7 +29,7 @@ export function classifyV2(value: string): Intent[] {
   if (has(input,/\b(mi|tengo|me salio)\b/) &&
       has(input,/\b(hemoglobina|glucemia|positivo|negativo)\b/)) return ['human_handoff'];
   if (has(input,/\b(asesor|humano|persona|recepcion|queja)\b/)) intents.push('human_handoff');
-  if (has(input,/\b(reprogram\w*|cambiar|mover|aplazar|otra fecha|otro dia|otra hora)\b/) && has(input,/\b(cita|reserva|agend\w*|turno|mover|reprogram\w*)\b/)) intents.push('appointment_reschedule');
+  if (has(input,/\b(reprogram\w*|reagend\w*|posponer|postergar|cambiar|mover|aplazar|otra fecha|otro dia|otra hora)\b/) && has(input,/\b(cita|reserva|agend\w*|turno|mover|reprogram\w*|reagend\w*)\b/)) intents.push('appointment_reschedule');
   else if (has(input,/\b(cancelar|anular)\b/) && has(input,/\b(cita|reserva|agend|turno)\b/)) intents.push('appointment_cancel');
   else if (has(input,/\b(mi cita|mis citas|cita que tengo|cuando es mi cita)\b/)) intents.push('appointment_query');
   else if (has(input,/\b(agendar|reservar|quiero una cita|necesito una cita|cita para)\b/))
@@ -37,7 +37,7 @@ export function classifyV2(value: string): Intent[] {
   if (has(input,/\b(resultado|pdf|informe)\b/)) intents.push('results_query');
   if (has(input,/\b(precio|costo|tarifa|cuanto cuesta|cuanto vale|cotiz\w*|examen(?:es)?|hemogramas?|glucosa|creatinina|paquetes?|electrocardiogramas?|laboratorio clinico)\b/)) intents.push('exam_search');
   if (has(input,/\b(horario|sede|ubicacion|direccion|medio de pago|convenio|preparacion)\b/)) intents.push('faq');
-  if (!intents.length && has(input,/^(hola|buenos dias|buen dia|buenas|buenas tardes|saludos)[!., ]*$/)) intents.push('greeting');
+  if (!intents.length && has(input,/^(?:[¡!., ]*hola[!., ]*)?(?:buenos dias|buen dia|buenas|buenas tardes|saludos|hola)[!., ]*$/)) intents.push('greeting');
   if(intents.includes('exam_search')&&intents.some(x=>x==='onsite_booking'||x==='home_booking')&&
       /\b(precio|costo|tarifa|cuanto cuesta|cuanto vale)\b/.test(input))
     intents.sort((a,b)=>Number(b==='exam_search')-Number(a==='exam_search'));
@@ -66,7 +66,8 @@ function bogotaDate(value: Date): string {
 function dateFromMessage(value: string): string | null {
   const input=normalized(value);
   if (/\bpasado manana\b/.test(input)) return bogotaDate(new Date(Date.now()+2*86400000));
-  if (/\bmanana\b/.test(input)) return bogotaDate(new Date(Date.now()+86400000));
+  if (/\bhoy\b/.test(input)) return bogotaDate(new Date());
+  if (/\bmanana\b/.test(input.replace(/\b(?:de|por|en) la manana\b/g,''))) return bogotaDate(new Date(Date.now()+86400000));
   const iso=input.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
   if (iso) return iso[0];
   const words=input.match(/\b(\d{1,2}) de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)(?: de (20\d{2}))?\b/);
@@ -98,6 +99,7 @@ const localDateTime=(value:Date)=>value.toLocaleString('es-CO',
 function desiredMinutes(value:string):number|null{
   const input=normalized(value);
   const found=input.match(/(?:a las? |las? )(\d{1,2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?/)??
+    input.match(/\b(\d{1,2})(?::(\d{2}))?\s*([ap]\.?\s*m\.?)$/) ??
     input.match(/^(\d{1,2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?$/);
   if(!found) return null;
   let hour=Number(found[1]),minute=Number(found[2]??0);
@@ -218,25 +220,35 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       if(['onsite_booking','home_booking'].includes(state.current_intent??'')&&
           /\b(resultados?|entrega)\b/.test(input)&&/\b(cuanto|demor\w*|tard\w*|tiempo)\b/.test(input))
         intents=['results_query'];
-      const code=input.match(/^([0-9]{6})(?:\s+(.+))?$/);
+      const moving=state.current_intent==='appointment_reschedule'&&
+        ['reschedule_date','reschedule_offer'].includes(state.conversation_stage);
+      const pendingCode=state.pending_confirmation?.moveCode;
+      const confirmMove=moving&&typeof pendingCode==='string'&&
+        (current.metadata.interactiveId==='move:'+pendingCode||
+          (!current.metadata.interactiveId&&affirmative(current.body)));
+      const code=confirmMove?pendingCode:input.match(/^([0-9]{6})(?:\s+(.+))?$/)?.[1];
       if (code) intents=['appointment_query'];
       const explicitResultReply=/^(quiero mis resultados|recibir resultados|enviamelos|envialos)$/.test(input);
       const acceptedHandoff=state.conversation_stage==='offer_handoff'&&
         (affirmative(current.body)||/^(si,? por favor|claro|por favor|dale)[.!]?$/.test(input));
-      const resultReply=explicitResultReply||(!acceptedHandoff&&(/^(si|enviar)$/.test(input)&&
+      const resultReply=explicitResultReply||(!confirmMove&&!acceptedHandoff&&(/^(si|enviar)$/.test(input)&&
         !['confirm_booking','collect_name','collect_address','select_time',
-          'cancel_confirmation'].includes(state.conversation_stage)));
+          'cancel_confirmation','reschedule_date','reschedule_offer'].includes(state.conversation_stage)));
       const readyNotice=resultReply&&process.env.SAINSA_V2_RESULTS_ENABLED==='true'&&
         process.env.SAINSA_RESULT_TEMPLATE?await client.query(`SELECT 1 FROM result_notices
           WHERE contact_id=$1 AND consumer_version=2 AND state='notified'
           AND notified_at>now()-interval '7 days' LIMIT 1`,[person.contact_id]):null;
+      // Resolve scheduling answers before consulting the catalog or accepting AI guesses.
+      if(moving&&!code&&!resetTopic&&direct[0]==='unknown'&&
+          (dateFromMessage(current.body)||desiredMinutes(current.body)!==null)&&
+          compact(input).split(' ').every(word=>
+            /^(?:\d+|a|m|p|am|pm|de|del|el|la|las|los|en|al|para|por|favor|me|queria|quiero|quisiera|puede|ser|podria|mejor|prefiero|hora|horas|dia|hoy|pasado|manana|tarde|noche|prox|proximo|este|lunes|martes|miercoles|jueves|viernes|sabado|domingo|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)$/.test(word))){
+        intents=['appointment_reschedule'];
+      }
       if(intents[0]==='unknown'&&!resetTopic&&
           searchCatalogReferences(current.body,await catalogReferences(client),1).length)
         intents=['exam_search'];
-      // An explicit new request supersedes an old scheduling state. A date-only follow-up
-      // continues the current rescheduling task without reasking for the service.
-      if (intents[0]==='unknown' && state.current_intent==='appointment_reschedule' &&
-          dateFromMessage(current.body)) intents=['appointment_reschedule'];
+
       const suspendedBooking=state.pending_intents.find(intent=>
         intent==='onsite_booking'||intent==='home_booking') as Intent|undefined;
       if(intents[0]==='unknown'&&suspendedBooking)
@@ -421,7 +433,14 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
             reason:/\b(interpreta|interpretar|diagnostico|medicamento)\b/.test(input)
               ?'clinical_special':'requested'})]);
         response='Te comunicamos con nuestro equipo de Recepción. Te responderán por este mismo chat.';
+      } else if (moving&&!code&&/^(no|no gracias|mejor no|dejala asi)$/.test(compact(current.body))) {
+        await client.query(`UPDATE appointment_offers SET expires_at=now() WHERE conversation_id=$1
+          AND appointment_id=$2 AND consumer_version=2 AND redeemed_at IS NULL AND expires_at>now()`,
+          [current.conversation_id,state.appointment_id]);
+        pendingConfirmation=null;
+        response='De acuerdo, no hice ningún cambio en tu cita.';
       } else if (code) {
+        pendingConfirmation=null;
         const offered=await client.query<{id:string;contact_id:string;appointment_id:string|null;
           appointment_version_text:string|null;service_id:string|null;rule_id:string;starts_at:Date;
           address:string|null;fulfilled_appointment_id:string|null;kind:string}>(
@@ -429,7 +448,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
            FROM appointment_offers o JOIN availability_rules r ON r.id=o.rule_id
            WHERE o.code=$1 AND o.conversation_id=$2 AND o.contact_id=$3
              AND o.consumer_version=2 AND o.expires_at>now() FOR UPDATE OF o`,
-          [code[1],current.conversation_id,person.contact_id]);
+          [code,current.conversation_id,person.contact_id]);
         const offer=offered.rows[0];
         if (!offer) response='Ese código venció o no corresponde a tus cupos. Solicita nuevos horarios.';
         else if (offer.fulfilled_appointment_id) response='Tu cita ya está confirmada. No se creó una reserva adicional.';
@@ -489,10 +508,12 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
             (SELECT count(*)::int FROM v2_appointment_items i WHERE i.appointment_id=a.id) AS item_count
            FROM appointments a LEFT JOIN services s ON s.id=a.service_id
            WHERE a.contact_id=$1 AND a.status='confirmed' AND a.starts_at>now()
-           ORDER BY a.starts_at LIMIT 10`,[person.contact_id]);
+             AND ($2::uuid IS NULL OR a.id=$2)
+           ORDER BY a.starts_at LIMIT 10`,[person.contact_id,moving?state.appointment_id:null]);
         if (!bookings.rowCount) {
           appointmentId=null;
-          response='No encuentro citas futuras asociadas a este celular. Si necesitas ayuda, te comunicamos con Recepción.';
+          if(moving)response='La cita que querías cambiar ya no está disponible para reprogramar. ¿Quieres que te comunique con Recepción?';
+          else response='No encuentro citas futuras asociadas a este celular. Si necesitas ayuda, te comunicamos con Recepción.';
         } else if (bookings.rowCount>1 && !appointmentId) {
           stage='select_appointment';
           response='Tienes varias citas próximas. Indícame cuál quieres gestionar: '+bookings.rows.map((row,index)=>
@@ -516,14 +537,22 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
             response=`Encontré tu cita del ${when}. Para cancelarla, responde «confirmo cancelar».`;
             pendingConfirmation={appointmentVersion:target.appointment_version};
           } else {
-            requestedDate=dateFromMessage(current.body);
+            const preferred=desiredMinutes(current.body);
+            pendingConfirmation=null;
+            requestedDate=dateFromMessage(current.body)??(moving&&preferred!==null?
+              (state.requested_date instanceof Date?state.requested_date.toISOString().slice(0,10):state.requested_date):null);
             stage=requestedDate?'reschedule_offer':'reschedule_date';
             if (requestedDate) {
               const available=await findAvailability({kind:target.kind,date:requestedDate,
                 serviceId:target.item_count>1?undefined:target.service_id??undefined,
                 locationId:target.location_id??undefined,
                 durationMinutes:Number(target.duration_minutes)});
-              const slots=(available.items as Array<{rule_id:string;starts_at:Date}>).slice(0,5);
+              const allSlots=available.items as Array<{rule_id:string;starts_at:Date}>;
+              const exact=preferred===null?undefined:allSlots.find(slot=>slotMinutes(slot.starts_at)===preferred);
+              const slots=exact?[exact]:allSlots.slice(0,5);
+              await client.query(`UPDATE appointment_offers SET expires_at=now()
+                WHERE conversation_id=$1 AND appointment_id=$2 AND consumer_version=2
+                AND redeemed_at IS NULL AND expires_at>now()`,[current.conversation_id,target.id]);
               const lines:string[]=[];
               for (const slot of slots) {
                 const offerCode=String(randomInt(100000,1000000));
@@ -533,10 +562,16 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
                     (SELECT service_id FROM appointments WHERE id=$4),$5,$6,2)`,
                   [offerCode,person.contact_id,current.conversation_id,target.id,
                   slot.rule_id,slot.starts_at]);
+                if(exact){
+                  pendingConfirmation={moveCode:offerCode};
+                  replyButtons=[{id:'move:'+offerCode,title:'Confirmar cambio'}];
+                }
                 lines.push(`${new Date(slot.starts_at).toLocaleString('es-CO',{timeZone:'America/Bogota',dateStyle:'short',timeStyle:'short'})}: ${offerCode}`);
               }
-              response=lines.length?`Tu cita actual es el ${when}. Cupos para ${requestedDate}:\n${lines.join('\n')}\nResponde con un código para confirmar el cambio. Tu cita original sigue vigente hasta entonces.`:
-                `No hay cupos disponibles para ${requestedDate}. Tu cita original sigue vigente. Indícame otra fecha.`;
+              if(exact){
+                response=`¡Sí, hay disponibilidad! ¿Confirmas que cambiemos tu cita del ${when} al ${localDateTime(exact.starts_at)}? Tu cita original sigue vigente hasta que confirmes.`;
+              }else response=(preferred!==null&&lines.length?'Esa hora no está disponible. ':'')+(lines.length?`Tu cita actual es el ${when}. Cupos para ${requestedDate}:\n${lines.join('\n')}\nResponde con un código para confirmar el cambio. Tu cita original sigue vigente hasta entonces.`:
+                `No hay cupos disponibles para ${requestedDate}. Tu cita original sigue vigente. Indícame otra fecha.`);
             } else response=`Encontré tu cita del ${when}. ¿Para qué nueva fecha quieres cambiarla?`;
           }
         }

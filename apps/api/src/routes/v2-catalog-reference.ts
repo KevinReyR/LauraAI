@@ -36,7 +36,8 @@ export async function catalogReferences(client:Pick<PoolClient,'query'>):Promise
 
 export function searchCatalogReferences(query:string,references:CatalogReference[],limit=10){
   const words=normalize(query).split(' ').filter(word=>word.length>=3&&!ignored.has(word));
-  if(!words.length) return [];
+  // A time expression alone is not a test name (e.g. segunda orina de la mañana).
+  if(!words.length||words.every(word=>/^(manana|pasado|hoy|lunes|martes|miercoles|jueves|viernes|sabado|domingo|proximo|proxima|tarde|noche|\d+)$/.test(word))) return [];
   return references.map(reference=>{
     const name=normalize(reference.name);
     const matched=words.filter(word=>name.split(' ').some(part=>part===word||

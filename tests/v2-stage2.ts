@@ -1246,6 +1246,41 @@ try {
   assert.equal(logged.rowCount,1);
   assert.equal(logged.rows[0].delivery_status,'delivered');
   assert.equal((await staffAction('return')).statusCode,200);
+  // A date is not an exam even if the published catalog includes the same word.
+  await db.query("UPDATE knowledge_documents SET body=body||$1 WHERE id=$2",
+    ['\n3. MICROALBUMINURIA -(SEGUNDA ORINA DE LA MAÑANA).',referenceDoc]);
+  const genuine=await get('/catalog/search?q=microalbuminuria');
+  assert.ok(genuine.json().items.some((x:any)=>x.name.includes('MICROALBUMINURIA')));
+  const temporal=await get('/catalog/search?q='+encodeURIComponent('Para mañana a las 10 am'));
+  assert.ok(!temporal.json().items.some((x:any)=>x.name.includes('MICROALBUMINURIA')));
+  const movePhone='+573190001142';
+  const intro=await processForPhone(movePhone,'Hola buen día!',{},null);
+  assert.match(intro.response,/te saludamos de SAINSA/);
+  const original=(await db.query(`INSERT INTO appointments
+    (contact_id,service_id,kind,location_id,rule_id,starts_at,ends_at)
+    VALUES($1,$2,'sede',$3,$4,$5,$6) RETURNING id`,[intro.message.contactId,
+    service,location,oldRule,date+'T09:00:00-05:00',date+'T09:30:00-05:00'])).rows[0].id;
+  const tomorrow=nextDate(1);
+  await db.query(`INSERT INTO availability_rules
+    (kind,service_id,location_id,weekday,start_time,end_time,slot_minutes,capacity)
+    VALUES('sede',$1,$2,$3,'07:00','11:00',30,1)`,[service,location,weekday(tomorrow)]);
+  const moveStart=await processForPhone(movePhone,'Quisiera posponer mi cita',{},null);
+  assert.match(moveStart.response,/nueva fecha/);
+  const movePrompt=await processForPhone(movePhone,'Para mañana a las 10 am',{},null);
+  assert.match(movePrompt.response,/Confirmas.*10:00/);
+  assert.doesNotMatch(movePrompt.response,/MICROALBUMINURIA/);
+  const checkTime=async()=> (await db.query('SELECT starts_at FROM appointments WHERE id=$1',[original])).rows[0].starts_at.toISOString();
+  assert.equal(await checkTime(),date+'T14:00:00.000Z');
+  const unavailableMove=await processForPhone(movePhone,'Mañana a las 11:47 am',{},'exam_search');
+  assert.match(unavailableMove.response,/hora no está disponible/);
+  const corrected=await processForPhone(movePhone,'A las 10 am',{},null);
+  assert.match(corrected.response,/Confirmas.*10:00/);
+  const moveButton=(await db.query("SELECT payload->'buttons' AS buttons FROM integration_outbox WHERE dedupe_key=$1",
+    ['v2-reply:'+corrected.message.messageId])).rows[0].buttons[0];
+  const moveDone=await processForPhone(movePhone,moveButton.title,{},null,moveButton.id);
+  assert.match(moveDone.response,/reprogramada/);
+  assert.equal(await checkTime(),tomorrow+'T15:00:00.000Z');
+  process.stdout.write('Reschedule with relative date and exact time passed.\n');
   process.stdout.write('Human handoff and V2 delivery passed.\n');
   process.stdout.write('Consent integration passed.\n');
   process.stdout.write('V2 stage-2 integration behavior passed.\n');
