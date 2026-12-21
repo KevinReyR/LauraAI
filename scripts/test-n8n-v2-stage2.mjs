@@ -100,6 +100,11 @@ for(const name of ['Send V2 Text','Send V2 Hour Buttons']){
     assert.equal(body[field==='to'?'recipient':'to'],undefined);
   }
 }
+const consentButtons=[{id:'consent:yes:token',title:'Autorizo'},{id:'consent:no:token',title:'No Autorizo'}];
+const consentPayload={to:'+573000000000',text:'Consentimiento',buttons:consentButtons};
+const interactive=JSON.parse(new Script(`(${buttonNode.parameters.jsonBody.slice(4,-3)})`)
+  .runInNewContext({$json:{payload:consentPayload}})).interactive;
+assert.deepEqual(interactive.action.buttons.map(button=>button.reply),consentButtons);
 const buttonEvents=[{json:{id:'a',kind:'whatsapp.assistant.reply',payload:{buttons:[{id:'offer:one',title:'8:00 a. m.'}]}}},
   {json:{id:'b',kind:'whatsapp.assistant.reply',payload:{buttons:[]}}}];
 assert.deepEqual((await run(dispatcher,'Button Event Only',buttonEvents)).map(item=>item.json.id),['a']);

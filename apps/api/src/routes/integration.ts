@@ -61,7 +61,7 @@ export const integrationRoutes: FastifyPluginAsync = async (app) => {
         const notice = await client.query<{id:string}>(
           `SELECT n.id FROM result_notices n JOIN contacts c ON c.id=n.contact_id
            WHERE n.contact_id=$1 AND n.state='notified' AND c.identity_verified_at IS NOT NULL
-             AND c.consent_verified_at IS NOT NULL AND c.phone_e164=$2
+             AND communication_allowed(c) AND c.phone_e164=$2
              AND n.notified_at>now()-interval '7 days'
            ORDER BY n.notified_at DESC LIMIT 1 FOR UPDATE OF n`,
           [contactId,mobile]
@@ -174,7 +174,7 @@ export const integrationRoutes: FastifyPluginAsync = async (app) => {
        FROM appointments a JOIN contacts c ON c.id=a.contact_id
        WHERE a.status='confirmed' AND a.starts_at>=now()+interval '23 hours'
          AND a.starts_at<now()+interval '25 hours'
-         AND c.consent_verified_at IS NOT NULL
+         AND communication_allowed(c)
        ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`
     );
     return { enabled: true, queued: result.rowCount || 0 };
@@ -322,7 +322,7 @@ export const integrationRoutes: FastifyPluginAsync = async (app) => {
          AND o.payload->>'noticeId'=n.id::text AND o.payload->>'to'=c.phone_e164
          AND n.consumer_version=1 AND n.state IN ('requested','sent','failed')
          AND n.requested_at IS NOT NULL
-         AND c.identity_verified_at IS NOT NULL AND c.consent_verified_at IS NOT NULL`, [id,eventId]
+         AND c.identity_verified_at IS NOT NULL AND communication_allowed(c)`, [id,eventId]
     );
     const file = found.rows[0];
     if (!file) throw new ApiError(404, 'Resultado no encontrado');

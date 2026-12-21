@@ -110,7 +110,7 @@ export const resultRoutes: FastifyPluginAsync = async (app) => {
       await client.query('BEGIN');
       const contact = await client.query<{phone_e164:string}>(
         `SELECT phone_e164 FROM contacts WHERE id=$1 AND identity_verified_at IS NOT NULL
-         AND consent_verified_at IS NOT NULL FOR UPDATE`, [contactId]
+         AND communication_allowed(contacts) FOR UPDATE`, [contactId]
       );
       if (!contact.rowCount) throw new ApiError(409, 'Falta validar identidad o autorización de WhatsApp');
       const files = await client.query<{id:string}>(

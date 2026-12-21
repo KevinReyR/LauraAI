@@ -25,6 +25,9 @@ assert.equal(normalized.length,3,'each WhatsApp message must become one item');
 assert.equal(normalized[0].json.events[0].body,'Hola');
 assert.equal(normalized[1].json.events[0].interactiveId,'BOOK');
 assert.equal(normalized[1].json.events[0].messageType,'button');
+const consentEvent=await run(normalize,[{json:{messages:[{id:'wa-4',from:'573001234567',type:'interactive',
+  interactive:{type:'button_reply',button_reply:{id:'consent:yes:token',title:'Autorizo'}}}]}}]);
+assert.equal(consentEvent[0].json.events[0].interactiveId,'consent:yes:token');
 assert.equal(normalized[2].json.events[0].messageType,'image');
 const usernameNormalized=await run(normalize,[{json:{
   contacts:[{user_id:'CO.1794829331833954',profile:{name:'Paciente'}}],

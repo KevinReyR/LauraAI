@@ -1,3 +1,4 @@
+import {requestConsent,consentInbound,policyUrl} from '../consent.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { APPOINTMENT_REMINDER_TEXT } from './v2-reminders.js';
 import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -31,6 +32,19 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
     const recipient=typeof payload.to==='string'?payload.to:'';
     const conversation=await db.query<{mode:string}>(`SELECT v.mode FROM conversations v
       JOIN contacts c ON c.id=v.contact_id WHERE (c.phone_e164=$1 OR c.whatsapp_user_id=$1)`,[recipient]);
+    if(payload.contactId||payload.consentRequest||payload.conversationId){
+      const valid=await db.query(`SELECT 1 FROM contacts c JOIN conversations v ON v.contact_id=c.id
+        WHERE COALESCE(c.phone_e164,c.whatsapp_user_id)=$1 AND ($2::uuid IS NULL OR c.id=$2)
+        AND ($3::uuid IS NULL OR c.consent_request=$3) AND ($4::uuid IS NULL OR v.id=$4)`,
+        [recipient,payload.contactId,payload.consentRequest,payload.conversationId]);
+      if(!valid.rowCount||(payload.consentRequest&&!policyUrl()))return {authorized:false,reason:'STALE_RECIPIENT'};
+    }
+    if((kind.startsWith('whatsapp.appointment.')||kind==='whatsapp.text')&&payload.appointmentId){
+      const target=await db.query(`SELECT 1 FROM appointments a JOIN contacts c ON c.id=a.contact_id
+        WHERE a.id=$1 AND COALESCE(c.phone_e164,c.whatsapp_user_id)=$2
+          AND ($3::boolean OR communication_allowed(c))`,[payload.appointmentId,recipient,kind==='whatsapp.appointment.confirmation']);
+      if(!target.rowCount)return {authorized:false,reason:'STALE_RECIPIENT'};
+    }
     if(!conversation.rowCount) return {authorized:false,reason:'NO_RECIPIENT'};
     if(conversation.rows[0]!.mode==='human'&&payload.handoff!==true)
       return {authorized:false,reason:'HUMAN_PAUSE'};
@@ -41,11 +55,16 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
       const valid=await db.query(`SELECT 1 FROM result_notices n JOIN contacts c ON c.id=n.contact_id
         WHERE n.id::text=$1 AND n.consumer_version=2 AND n.state=$2 AND (c.phone_e164=$3 OR c.whatsapp_user_id=$3)
           AND c.identity_verified_at IS NOT NULL AND c.email IS NOT NULL
-          AND c.consent_form_date IS NOT NULL AND c.consent_verified_at IS NOT NULL`,
+          AND communication_allowed(c)`,
         [payload.noticeId,status,recipient]);
       if(!valid.rowCount) return {authorized:false,reason:'RESULT_AUTHORIZATION_CHANGED'};
     }
     if(kind==='whatsapp.appointment.reminder'){
+      const invalidated=await db.query(`SELECT 1 FROM integration_outbox o
+        JOIN appointments a ON a.id::text=o.payload->>'appointmentId'
+        JOIN consent_history h ON h.contact_id=a.contact_id
+        WHERE o.id=$1 AND h.recorded_at>o.created_at AND h.state NOT IN ('accepted','legacy')`,[id]);
+      if(invalidated.rowCount)return {authorized:false,reason:'REMINDER_OBSOLETE'};
       if(process.env.SAINSA_V2_REMINDERS_ENABLED!=='true'||
         !process.env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE)
         return {authorized:false,reason:'REMINDERS_DISABLED'};
@@ -53,7 +72,7 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
         JOIN v2_reminder_policy p ON p.key=$4
         WHERE a.id::text=$1 AND a.status='confirmed' AND a.starts_at::text=$2
           AND a.sync_state='synced' AND (c.phone_e164=$3 OR c.whatsapp_user_id=$3)
-          AND c.consent_verified_at IS NOT NULL AND c.consent_form_date IS NOT NULL
+          AND communication_allowed(c)
           AND p.enabled=true AND p.approved_text=$5`,
         [payload.appointmentId,payload.startsAt,recipient,payload.policyKey,
           APPOINTMENT_REMINDER_TEXT]);
@@ -310,9 +329,11 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
         );
         const contact = await client.query<{id:string}>(
           `SELECT id FROM contacts WHERE ($1::text IS NOT NULL AND phone_e164=$1)
-            OR ($2::text IS NOT NULL AND whatsapp_user_id=$2)
+            OR ($2::text IS NOT NULL AND whatsapp_user_id=$2 AND ($1 IS NULL OR phone_e164 IS NULL OR phone_e164=$1))
            ORDER BY (whatsapp_user_id=$2) DESC NULLS LAST LIMIT 1`,[mobile,userId]);
         if (!contact.rowCount) throw new ApiError(409,'Contacto de WhatsApp no encontrado');
+        if (userId && mobile && (await client.query('SELECT 1 FROM contacts WHERE whatsapp_user_id=$1 AND id<>$2',[userId,contact.rows[0]!.id])).rowCount)
+          throw new ApiError(409,'Recepción debe validar el cambio de número');
         if (userId) await client.query(
           `UPDATE contacts SET whatsapp_user_id=$2,updated_at=now()
            WHERE id=$1 AND whatsapp_user_id IS DISTINCT FROM $2`,[contact.rows[0]!.id,userId]);
@@ -341,6 +362,27 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
         ).rows[0]!;
         if (!inserted.rowCount && 'conversation_id' in previous && previous.conversation_id !== current.id) {
           throw new ApiError(409, 'Identificador de mensaje asociado a otra conversación');
+        }
+        // A changed number must initiate its own WhatsApp conversation after staff verification.
+        const verification=inserted.rowCount&&policyUrl()&&current.mode==='bot'?
+          (await client.query("SELECT identity_verified_at FROM contacts WHERE id=$1 AND consent_state='verify' FOR UPDATE",
+            [current.contact_id])).rows[0]:null;
+        if(inserted.rowCount&&await consentInbound(client,current,recipient,previous.id,content,
+          messageType==='button'?interactiveId:'')){
+          previous.processing_status='processed';
+          if((await client.query('SELECT mode FROM conversations WHERE id=$1',[current.id])).rows[0].mode==='human')
+            current.mode='human';
+        }else if(verification){
+          if(verification.identity_verified_at){
+            await requestConsent(client,current.contact_id,recipient,previous.id);
+            previous.processing_status='processed';
+          }else{
+            await client.query("UPDATE conversations SET mode='human' WHERE id=$1",[current.id]);
+            current.mode='human';
+            previous.processing_status='human';
+          }
+          await client.query('UPDATE messages SET processing_status=$2,processed_at=now() WHERE id=$1',
+            [previous.id,previous.processing_status]);
         }
         await client.query('COMMIT');
         items.push({externalId,messageId:previous.id,conversationId:current.id,
@@ -424,6 +466,10 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
            AND ((status='pending' AND available_at<=now())
              OR (status='failed' AND kind NOT LIKE 'whatsapp.%' AND available_at<=now())
              OR (status='processing' AND kind NOT LIKE 'whatsapp.%' AND locked_until<now()))
+           AND (payload->>'afterConfirmation' IS NULL OR EXISTS (
+             SELECT 1 FROM integration_outbox confirmation
+             WHERE confirmation.dedupe_key=integration_outbox.payload->>'afterConfirmation'
+               AND confirmation.status='done' AND confirmation.external_id IS NOT NULL))
            AND (kind <> 'whatsapp.appointment.reminder' OR EXISTS (
              SELECT 1 FROM appointments a
              WHERE a.id::text=integration_outbox.payload->>'appointmentId'
@@ -435,8 +481,7 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
                JOIN conversations v ON v.contact_id=c.id AND v.mode='bot'
                WHERE n.id::text=integration_outbox.payload->>'noticeId'
                  AND n.consumer_version=2 AND c.identity_verified_at IS NOT NULL
-                 AND c.email IS NOT NULL AND c.consent_form_date IS NOT NULL
-                 AND c.consent_verified_at IS NOT NULL
+                 AND c.email IS NOT NULL AND communication_allowed(c)
                  AND (integration_outbox.kind='whatsapp.result.notice' AND n.state='pending'
                    OR integration_outbox.kind='whatsapp.document' AND n.state='requested'))))
          ORDER BY priority, created_at FOR UPDATE SKIP LOCKED LIMIT $1

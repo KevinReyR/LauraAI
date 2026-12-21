@@ -30,7 +30,7 @@ export const v2ResultRoutes:FastifyPluginAsync=async app=>{
          AND n.consumer_version=2 AND n.state='requested'
          AND n.requested_at IS NOT NULL
          AND c.identity_verified_at IS NOT NULL AND c.email IS NOT NULL
-         AND c.consent_form_date IS NOT NULL AND c.consent_verified_at IS NOT NULL`,
+         AND communication_allowed(c)`,
       [id,eventId,claimToken]);
     const file=found.rows[0];
     if(!file) throw new ApiError(404,'Resultado V2 no autorizado');
@@ -57,9 +57,9 @@ export const v2ResultRoutes:FastifyPluginAsync=async app=>{
       await client.query('BEGIN');
       const contact=await client.query<{phone_e164:string}>(`SELECT phone_e164 FROM contacts
         WHERE id=$1 AND phone_e164 IS NOT NULL AND identity_verified_at IS NOT NULL AND email IS NOT NULL
-          AND consent_form_date IS NOT NULL AND consent_verified_at IS NOT NULL
+          AND communication_allowed(contacts)
         FOR UPDATE`,[contactId]);
-      if (!contact.rowCount) throw new ApiError(409,'Falta validar identidad, celular, correo o consentimiento físico');
+      if (!contact.rowCount) throw new ApiError(409,'Falta validar identidad, celular, correo o autorización vigente');
       await client.query(`INSERT INTO conversations(contact_id) VALUES($1)
         ON CONFLICT(contact_id,channel) DO NOTHING`,[contactId]);
       const files=await client.query(`SELECT id FROM result_files WHERE contact_id=$1 AND id=ANY($2::uuid[])
@@ -93,15 +93,17 @@ export const v2ResultRoutes:FastifyPluginAsync=async app=>{
       const incoming=await client.query<{contact_id:string;phone_e164:string}>(
         `SELECT v.contact_id,c.phone_e164 FROM messages m JOIN conversations v ON v.id=m.conversation_id
          JOIN contacts c ON c.id=v.contact_id WHERE m.id=$1 AND v.id=$2 AND v.mode='bot'
-         AND m.direction='inbound' AND m.consumer_version=2 AND c.phone_e164 IS NOT NULL
+         AND m.direction='inbound' AND m.consumer_version=2
+         AND COALESCE(m.metadata->>'interactiveId','') NOT LIKE 'consent:%'
+         AND lower(trim(m.body)) IN ('si','sí','enviar','quiero mis resultados','recibir resultados','envíamelos','enviamelos','envíalos','envialos') AND c.phone_e164 IS NOT NULL
          AND c.identity_verified_at IS NOT NULL
-         AND c.email IS NOT NULL AND c.consent_form_date IS NOT NULL AND c.consent_verified_at IS NOT NULL
+         AND c.email IS NOT NULL AND communication_allowed(c)
          FOR UPDATE OF v`,[messageId,conversationId]);
       if (!incoming.rowCount) throw new ApiError(409,'Identidad, autorización o conversación no disponible');
       const notice=await client.query<{id:string}>(`SELECT id FROM result_notices
         WHERE contact_id=$1 AND consumer_version=2 AND state='notified'
-          AND notified_at>now()-interval '7 days' ORDER BY notified_at DESC LIMIT 1 FOR UPDATE`,
-        [incoming.rows[0]!.contact_id]);
+          AND notified_at>now()-interval '7 days' AND notified_at<(SELECT created_at FROM messages WHERE id=$2) ORDER BY notified_at DESC LIMIT 1 FOR UPDATE`,
+        [incoming.rows[0]!.contact_id,messageId]);
       if (!notice.rowCount) {
         await client.query('COMMIT');
         return {requested:false,reason:'NO_NOTIFIED_RESULT'};

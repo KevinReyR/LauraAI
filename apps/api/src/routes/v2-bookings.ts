@@ -1,3 +1,4 @@
+import {requestConsent} from '../consent.js';
 import {resolveZone} from './maps.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -134,6 +135,8 @@ export const v2BookingRoutes:FastifyPluginAsync=async app=>{
         offer.appointment_id?'whatsapp.appointment.rescheduled':'whatsapp.appointment.confirmation',
         `v2-booking-confirm:${offer.id}`,JSON.stringify({appointmentId,to:mobile,
           startsAt:offer.starts_at.toISOString(),text:`Tu cita quedó ${offer.appointment_id?'reprogramada':'confirmada'} para ${offer.starts_at.toLocaleString('es-CO',{timeZone:'America/Bogota',dateStyle:'full',timeStyle:'short'})}.`})]);
+      if(!offer.appointment_id)await requestConsent(client,offer.contact_id,mobile,appointmentId,false,
+        'v2-booking-confirm:'+offer.id);
       await client.query(`INSERT INTO audit_log(actor_id,action,entity_type,entity_id,detail)
         VALUES(NULL,$1,'appointment',$2,$3)`,[offer.appointment_id?'appointment.reschedule.v2':
         'appointment.create.v2',appointmentId,JSON.stringify({offerId:offer.id})]);

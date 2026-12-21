@@ -44,7 +44,7 @@ export const v2ReminderRoutes:FastifyPluginAsync=async app=>{
       CROSS JOIN v2_reminder_policy p
       WHERE p.key IN ('advance','near') AND p.enabled=true
         AND p.approved_text=$1 AND a.status='confirmed' AND a.sync_state='synced'
-        AND c.consent_verified_at IS NOT NULL AND c.consent_form_date IS NOT NULL
+        AND communication_allowed(c)
         AND COALESCE(c.phone_e164,c.whatsapp_user_id) IS NOT NULL
         AND a.starts_at >= now()+make_interval(hours=>p.hours_before)
         AND a.starts_at < now()+make_interval(hours=>p.hours_before,mins=>15)

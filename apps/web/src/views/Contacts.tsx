@@ -1,19 +1,24 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Api, Role } from '../api';
 
+const states:Record<string,string>={legacy:'Registro anterior',pending:'Pendiente',accepted:'Autorizado',
+  declined:'No autorizado',revoking:'Revocación en trámite',revoked:'Revocado',verify:'Validar nuevo número'};
+const channels:Record<string,string>={whatsapp:'WhatsApp',staff:'Recepción',phone:'Cambio de número',paper:'Formulario físico'};
 type Contact = {
+  representation_required:boolean;representative_verified_at:string|null;consent_state:string;allowed:boolean;
   id:string;full_name:string;phone_e164:string|null;email:string|null;
   identity_verified_at:string|null;consent_form_date:string|null;consent_verified_at:string|null;
   tags:string[];notes:string|null;updated_at:string;automatic_tags:string[];
   last_interaction:string|null;
 };
-type Overview = {conversation:{id:string;mode:string;status:string;last_topic_label:string|null;
+type Overview = {contactId:string;history:{state:string;channel:string;recorded_at:string;recipient:string;
+  prompt:string|null;display_name:string|null;version:string|null}[];conversation:{id:string;mode:string;status:string;last_topic_label:string|null;
   inbound_count:number;last_interaction:string|null}|null;
   quote:{status:string;modality:string;created_at:string;expires_at:string}|null;
   nextAppointment:{starts_at:string;service_name:string|null;kind:string}|null;
   timeline:Array<{kind:string;at:string;detail:Record<string,string>}>};
 const automaticFilters=['Cita próxima','Solicitud en curso','Atención humana',
-  'Resultado por entregar','Entrega fallida','Autorización pendiente'];
+  'Resultado por entregar','Entrega fallida','Autorización pendiente','Revocación en trámite'];
 const dateTime=(value:string)=>new Date(value).toLocaleString('es-CO',{
   timeZone:'America/Bogota',dateStyle:'medium',timeStyle:'short'});
 
@@ -29,6 +34,8 @@ export default function Contacts({api,role,onOpenConversation}:{api:Api;role:Rol
   const [name,setName] = useState('');
   const [phone,setPhone] = useState('');
   const [email,setEmail] = useState('');
+  const [newEmail,setNewEmail]=useState('');
+  const [newPhone,setNewPhone]=useState('');
   const [formDate,setFormDate] = useState('');
   const [tags,setTags] = useState('');
   const [error,setError] = useState('');
@@ -60,11 +67,29 @@ export default function Contacts({api,role,onOpenConversation}:{api:Api;role:Rol
     } catch(cause) {setError((cause as Error).message);}
   }
 
-  async function action(kind:'verify-identity'|'verify-consent'|'tags') {
+  async function action(kind:'verify-identity'|'verify-consent'|'decline'|'resolve'|'suspend'|'representative'|'phone'|'email'|'tags') {
     if (!contact) return;
     setError('');setNotice('');
     try {
-      if(kind==='verify-consent') await api.post(`/contacts/${contact.id}/verify-consent`,{formDate});
+      if(kind==='verify-consent'||kind==='decline'){
+        if(!window.confirm('¿La decisión coincide con el formulario firmado de '+contact.full_name+'?'))return;
+        await api.post(`/contacts/${contact.id}/verify-consent`,{formDate,accepted:kind==='verify-consent'});
+      }
+      if(kind==='representative'){
+        const verified=contact.representation_required&&!contact.representative_verified_at;
+        if(!window.confirm(verified?'¿Verificaste la identidad y la facultad del representante?':'Se suspenderán los envíos hasta verificar al representante y registrar un nuevo permiso.'))return;
+        await api.post(`/contacts/${contact.id}/representation`,{verified});
+      }
+      if(kind==='suspend'&&window.confirm('¿Registrar la solicitud de revocación de '+contact.full_name+' y suspender los envíos?'))
+        await api.post(`/contacts/${contact.id}/request-revocation`,{});
+      else if(kind==='suspend')return;
+      if(kind==='resolve'&&!window.confirm('¿Confirmas la revocación definitiva solicitada por '+contact.full_name+'?'))return;
+      if(kind==='resolve')await api.post(`/contacts/${contact.id}/resolve-revocation`,{});
+      if(kind==='email'){await api.patch(`/contacts/${contact.id}`,{email:newEmail});setNewEmail('');}
+      if(kind==='phone'){
+        if(!window.confirm('Se suspenderán los envíos al número anterior. Verifica la identidad antes de continuar.'))return;
+        await api.patch(`/contacts/${contact.id}`,{phone:newPhone});setNewPhone('');
+      }
       if(kind==='verify-identity') await api.post(`/contacts/${contact.id}/verify-identity`,{});
       if(kind==='tags') await api.patch(`/contacts/${contact.id}`,{tags:tags.split(',').map(s=>s.trim()).filter(Boolean)});
       await load(); setNotice('Cambios guardados.');
@@ -83,7 +108,7 @@ export default function Contacts({api,role,onOpenConversation}:{api:Api;role:Rol
           {value||'Todos'}</button>)}
       </div>
       <div className="list-rows">
-        {items.map(item=><button key={item.id} className={`list-row ${selected===item.id?'selected':''}`} onClick={()=>{setSelected(item.id);setTags(item.tags.join(', '));setFormDate(item.consent_form_date?.slice(0,10)||'')}}>
+        {items.map(item=><button key={item.id} className={`list-row ${selected===item.id?'selected':''}`} onClick={()=>{setSelected(item.id);setTags(item.tags.join(', '));setNewPhone('');setNewEmail('');setFormDate('');setOverview(null)}}>
           <span className="contact-list-main"><strong>{item.full_name}</strong><small>{item.phone_e164||'Número no disponible en WhatsApp'}</small>
             <small>{item.last_interaction?`Última interacción: ${dateTime(item.last_interaction)}`:'Sin interacción por WhatsApp'}</small>
             <span className="contact-tag-line">{item.automatic_tags.slice(0,2).map(tag=><em
@@ -116,7 +141,7 @@ export default function Contacts({api,role,onOpenConversation}:{api:Api;role:Rol
           </div><h3>Etiquetas del equipo</h3><div className="contact-tag-line">
             {contact.tags.length?contact.tags.map(tag=><span className="contact-manual-tag"
               key={tag}>{tag}</span>):<span className="muted">Sin etiquetas manuales</span>}</div></div>
-          <dl className="detail-grid"><div><dt>Celular</dt><dd>{contact.phone_e164||'No compartido por WhatsApp'}</dd></div><div><dt>Correo</dt><dd>{contact.email||'Sin registrar'}</dd></div><div><dt>Identidad</dt><dd>{contact.identity_verified_at?'Confirmada':'Pendiente'}</dd></div><div><dt>Formulario físico</dt><dd>{contact.consent_verified_at?`Verificado · ${contact.consent_form_date}`:'Pendiente'}</dd></div></dl>
+          <dl className="detail-grid"><div><dt>Celular</dt><dd>{contact.phone_e164||'No compartido por WhatsApp'}</dd></div><div><dt>Correo</dt><dd>{contact.email||'Sin registrar'}</dd></div><div><dt>Identidad</dt><dd>{contact.identity_verified_at?'Confirmada':'Pendiente'}</dd></div><div><dt>Formulario físico</dt><dd>{contact.consent_form_date?.slice(0,10)||'Sin formulario'}</dd></div></dl>
           <section className="contact-activity" aria-label="Interacciones con el asistente">
             <div className="contact-section-heading"><h3>Interacciones</h3>{overview?.conversation&&onOpenConversation&&
               <button className="text-button" type="button" onClick={()=>onOpenConversation(overview.conversation!.id)}>
@@ -137,9 +162,34 @@ export default function Contacts({api,role,onOpenConversation}:{api:Api;role:Rol
               <time>{dateTime(entry.at)}</time></li>)}
               {!overview?.timeline.length&&<li className="muted">Aún no hay eventos administrativos.</li>}</ol>
           </section>
+          <section className="contact-activity" aria-label="Permiso de WhatsApp">
+            <div className="contact-section-heading"><h3>Comunicaciones por WhatsApp</h3>
+              <span className={`tiny-status ${contact.allowed?'ok':'pending'}`}>{states[contact.consent_state]}</span></div>
+            <p>{contact.allowed?'Permiso vigente · Los resultados requieren identidad verificada.':'Envíos automáticos bloqueados'}</p>
+            {contact.representation_required&&<p>{contact.representative_verified_at?'Representación verificada':'Recepción debe verificar al representante antes de registrar un permiso.'}</p>}
+            {canEdit&&<button className="quiet" onClick={()=>action('representative')}>
+              {contact.representation_required&&!contact.representative_verified_at?'Confirmar representación verificada':'Solicitar validación de representante'}</button>}
+            {canEdit&&!['revoking','revoked'].includes(contact.consent_state)&&<button className="quiet" onClick={()=>action('suspend')}>Registrar solicitud de revocación</button>}
+            {contact.consent_state==='revoking'&&canEdit&&<button className="secondary" onClick={()=>action('resolve')}>Registrar revocación definitiva</button>}
+            {overview?.contactId===contact.id&&<details><summary>Historial de autorizaciones</summary>
+              {!overview.history.length&&<p>Sin decisiones registradas.</p>}
+              {overview.history.map((h,i)=><p key={i}><strong>{states[h.state]}</strong> · {channels[h.channel]} · {dateTime(h.recorded_at)}
+                <br/>{[h.recipient,h.display_name,h.version].filter(Boolean).join(' · ')}{h.prompt&&<small style={{display:'block',overflowWrap:'anywhere'}}>{h.prompt}</small>}</p>)}</details>}
+            {!['revoking','revoked','verify'].includes(contact.consent_state)&&<details>
+              <summary>Registrar formulario físico</summary>
+              <label>Fecha de firma<input type="date" value={formDate} onChange={e=>setFormDate(e.target.value)}/></label>
+              <div className="action-row"><button className="secondary" disabled={!formDate} onClick={()=>action('verify-consent')}>Autorizó</button>
+              <button className="quiet" disabled={!formDate} onClick={()=>action('decline')}>No autorizó</button></div></details>}
+            {contact.consent_state==='verify'&&<p>{contact.identity_verified_at?'Pide al paciente que escriba desde su nuevo número para autorizar.':'Recepción debe verificar la identidad y devolver el chat al asistente.'}</p>}
+            {canEdit&&<details><summary>Actualizar correo</summary><label>Correo electrónico<input type="email" value={newEmail} onChange={e=>setNewEmail(e.target.value)}/></label>
+              <button className="secondary" disabled={!newEmail} onClick={()=>action('email')}>Guardar correo</button></details>}
+            {canEdit&&<details><summary>Cambiar número de WhatsApp</summary>
+              <label>Nuevo celular<input type="tel" value={newPhone} onChange={e=>setNewPhone(e.target.value)}/></label>
+              <button className="secondary" disabled={!newPhone||newPhone===contact.phone_e164} onClick={()=>action('phone')}>Actualizar y suspender envíos</button></details>}
+          </section>
           {canEdit && <>
             <div className="action-row"><button className="secondary" onClick={()=>action('verify-identity')} disabled={!contact.email || Boolean(contact.identity_verified_at)}>Confirmar celular, correo e identidad</button></div>
-            <div className="form-grid"><label>Fecha del formulario físico<input type="date" value={formDate} onChange={e=>setFormDate(e.target.value)} /></label><button className="secondary form-action" onClick={()=>action('verify-consent')} disabled={!formDate}>Registrar autorización</button></div>
+
             <div className="form-grid"><label>Etiquetas, separadas por coma<input value={tags} onChange={e=>setTags(e.target.value)} /></label><button className="quiet form-action" onClick={()=>action('tags')}>Guardar etiquetas</button></div>
           </>}
         </div> : <p className="muted">Consulta el celular, la autorización y el seguimiento.</p>}

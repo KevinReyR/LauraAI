@@ -1,3 +1,4 @@
+import {requestConsent} from '../consent.js';
 import {live,locate,match} from './maps.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { randomInt } from 'node:crypto';
@@ -269,6 +270,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       const addressInput=!!pin||(/\d/.test(current.body)&&/[,#]|\b(calle|carrera|cra|cl|avenida|diagonal|transversal)\b/i.test(current.body));
       if(geo&&state.selected_modality==='domicilio'&&addressInput&&!intents.some(i=>['emergency','human_handoff','appointment_cancel'].includes(i))) intents=['home_booking'];
       let response='';
+      let newBooking:string|undefined;
       let replyButtons:Array<{id:string;title:string}>=[];
       let nextIntent:Intent=intents[0]!;
       const pausedBooking=(state.current_intent==='onsite_booking'||
@@ -363,7 +365,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
           JOIN contacts c ON c.id=n.contact_id WHERE c.id=$1 AND n.consumer_version=2
           AND n.state='notified' AND n.notified_at>now()-interval '7 days'
           AND c.identity_verified_at IS NOT NULL AND c.email IS NOT NULL
-          AND c.consent_form_date IS NOT NULL AND c.consent_verified_at IS NOT NULL
+          AND communication_allowed(c)
           ORDER BY n.notified_at DESC LIMIT 1 FOR UPDATE OF n`,[person.contact_id]);
         if (!notice.rowCount) response='No encuentro un aviso vigente de resultados para este celular. Te comunicamos con Recepción si necesitas ayuda.';
         else {
@@ -444,6 +446,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
             bookedId=created.id;
           }
           appointmentId=bookedId;
+          if(!offer.appointment_id)newBooking=bookedId;
           await client.query(`UPDATE appointment_offers SET redeemed_at=now(),fulfilled_appointment_id=$2
             WHERE id=$1`,[offer.id,bookedId]);
           await client.query(`UPDATE appointment_offers SET expires_at=now() WHERE conversation_id=$1
@@ -632,7 +635,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
                   conversation_id=$1 AND id<>$2 AND redeemed_at IS NULL`,[current.conversation_id,offerId]);
                 if(quoteId) await client.query(`UPDATE v2_quotes SET status='accepted',
                   updated_at=now() WHERE id=$1`,[quoteId]);
-                appointmentId=booked.id;stage='idle';pendingConfirmation=null;
+                newBooking=booked.id;appointmentId=booked.id;stage='idle';pendingConfirmation=null;
                 response=`¡Listo, ${selectedPatientName!.split(' ')[0]}! Tu cita de ${facts.items.map(x=>x.name).join(' y ')} quedó confirmada para ${localDateTime(offer.rows[0]!.starts_at)}. Total: ${money(facts.total)}. Por este chat puedes consultarla o pedir un cambio. ¡Gracias por confiar en SAINSA IPS!`;
               }
             }
@@ -982,8 +985,9 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       await client.query(`INSERT INTO integration_outbox(kind,dedupe_key,payload,consumer_version,priority)
         VALUES('whatsapp.assistant.reply',$1,$2,2,10) ON CONFLICT(dedupe_key) DO NOTHING`,
         [`v2-reply:${id}`,JSON.stringify({messageId:id,conversationId:current.conversation_id,
-          to:person.phone_e164,text:response,buttons:replyButtons,
+          to:person.phone_e164,text:response,buttons:replyButtons,newBooking,contactId:person.contact_id,
           handoff:nextIntent==='human_handoff'})]);
+      if(newBooking)await requestConsent(client,person.contact_id,person.phone_e164,newBooking,false,'v2-reply:'+id);
       await client.query(`UPDATE messages SET processing_status='processed',processed_at=now(),
         processing_token=NULL,processing_locked_until=NULL,processing_error=NULL WHERE id=$1`,[id]);
       await client.query(`INSERT INTO audit_log(actor_id,action,entity_type,entity_id,detail)

@@ -5,7 +5,7 @@ import type { Api, Role } from '../api';
 type CalendarEvent = {
   id: string; event_type: 'appointment' | 'home_visit'; kind: 'sede' | 'domicilio';
   starts_at: string; ends_at: string; status: 'confirmed' | 'cancelled';
-  sync_state: 'pending' | 'synced' | 'failed'; full_name?: string;
+  blocked:boolean; sync_state: 'pending' | 'synced' | 'failed'; full_name?: string;
   service_name?: string | null; location_name?: string | null; address?: string;
   patient_count?: number; patient_names?: string[]; assigned_to?: string | null;
   assigned_name?: string | null;
@@ -180,6 +180,7 @@ export default function AgendaCalendar({ api, role, onReschedule, onExams, canCh
         <h2>{eventLabel(selected)}</h2>
         <p className="calendar-drawer-time">{format(selected.starts_at, { dateStyle: 'full', timeStyle: 'short' })}</p>
         <dl className="calendar-facts"><div><dt>Modalidad</dt><dd>{selected.kind === 'sede' ? 'En sede' : 'Domicilio'}</dd></div>
+          {selected.blocked&&selected.status==='confirmed'&&<div><dt>WhatsApp</dt><dd>{selected.event_type==='appointment'?'Recordatorios bloqueados por autorización':'Hay pacientes sin autorización vigente'}</dd></div>}
           <div><dt>Google Calendar</dt><dd>{selected.sync_state === 'synced' ? 'Sincronizada'
             : selected.sync_state === 'failed' ? 'Error de sincronización' : 'Por sincronizar'}</dd></div>
           {selected.event_type === 'appointment' && <><div><dt>Paciente</dt><dd>{selected.full_name}</dd></div>

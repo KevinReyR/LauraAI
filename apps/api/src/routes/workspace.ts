@@ -14,7 +14,7 @@ function day(value: unknown): string {
 type DirectoryRow = {
   id: string; full_name: string; phone_e164: string | null; email: string | null;
   identity_verified_at: string | null; consent_form_date: string | null;
-  consent_verified_at: string | null; tags: string[]; notes: string | null;
+  representation_required:boolean; representative_verified_at:string|null; consent_state:string; allowed:boolean; consent_verified_at: string | null; tags: string[]; notes: string | null;
   updated_at: string; appointment_soon: boolean; request_active: boolean;
   human_active: boolean; result_pending: boolean; result_failed: boolean;
   last_interaction: string | null;
@@ -27,7 +27,8 @@ function automaticTags(row: DirectoryRow, resultVisible: boolean): string[] {
   if (row.appointment_soon) tags.push('Cita próxima');
   if (resultVisible && row.result_failed) tags.push('Entrega fallida');
   else if (resultVisible && row.result_pending) tags.push('Resultado por entregar');
-  if (!row.consent_verified_at || !row.consent_form_date) tags.push('Autorización pendiente');
+  if (!row.allowed) tags.push(({declined:'No autorizado',revoking:'Revocación en trámite',
+    revoked:'Revocado',verify:'Validar nuevo número'} as Record<string,string>)[row.consent_state]??'Autorización pendiente');
   return tags;
 }
 
@@ -45,7 +46,7 @@ export const workspaceRoutes: FastifyPluginAsync = async app => {
     const bounds = `a.starts_at < ($2::date AT TIME ZONE 'America/Bogota')
       AND a.ends_at > ($1::date AT TIME ZONE 'America/Bogota')`;
     const appointments = await db.query(`SELECT a.id,a.contact_id,a.starts_at,a.ends_at,
-      a.status,a.sync_state,a.kind,a.v2_home_visit_id,c.full_name,
+      a.status,a.sync_state,a.kind,a.v2_home_visit_id,c.full_name,NOT communication_allowed(c) AS blocked,
       COALESCE((SELECT string_agg(s2.name, ', ' ORDER BY s2.name)
         FROM v2_appointment_items i JOIN services s2 ON s2.id=i.service_id
         WHERE i.appointment_id=a.id),s.name) AS service_name,l.name AS location_name
@@ -56,7 +57,7 @@ export const workspaceRoutes: FastifyPluginAsync = async app => {
       ORDER BY a.starts_at,a.id LIMIT 1000`, params.slice(0, 4));
     const visits = kind === 'sede' ? { rows: [] as Record<string, unknown>[] } : await db.query(`
       SELECT h.id,h.starts_at,h.ends_at,h.status,h.address,h.assigned_to,
-        u.display_name AS assigned_name,count(m.contact_id)::int AS patient_count,
+        bool_or(NOT communication_allowed(c)) AS blocked,u.display_name AS assigned_name,count(m.contact_id)::int AS patient_count,
         COALESCE(array_agg(c.full_name ORDER BY c.full_name) FILTER (WHERE c.id IS NOT NULL),'{}') AS patient_names,
         COALESCE(array_agg(c.id ORDER BY c.full_name) FILTER (WHERE c.id IS NOT NULL),'{}') AS contact_ids,
         CASE WHEN bool_or(a.sync_state='failed') THEN 'failed'
@@ -88,7 +89,7 @@ export const workspaceRoutes: FastifyPluginAsync = async app => {
     const visibleResults = resultRoles.has(actor.role);
     const rows = await db.query<DirectoryRow & { total: number }>(`
       WITH candidates AS (SELECT c.id,c.full_name,c.phone_e164,c.email,
-        c.identity_verified_at,c.consent_form_date,c.consent_verified_at,c.tags,c.notes,c.updated_at,
+        communication_allowed(c) AS allowed,c.representation_required,c.representative_verified_at,c.consent_state,c.identity_verified_at,c.consent_form_date,c.consent_verified_at,c.tags,c.notes,c.updated_at,
         EXISTS(SELECT 1 FROM appointments a WHERE a.contact_id=c.id
           AND a.status='confirmed' AND a.starts_at>=now()
           AND a.starts_at<now()+interval '30 days') AS appointment_soon,
@@ -111,15 +112,16 @@ export const workspaceRoutes: FastifyPluginAsync = async app => {
         OR ($2='Atención humana' AND human_active)
         OR ($2='Resultado por entregar' AND $4::boolean AND result_pending AND NOT result_failed)
         OR ($2='Entrega fallida' AND $4::boolean AND result_failed)
-        OR ($2='Autorización pendiente' AND
-          (consent_verified_at IS NULL OR consent_form_date IS NULL)))
+        OR ($2='Revocación en trámite' AND consent_state='revoking')
+        OR ($2='Autorización pendiente' AND NOT allowed AND consent_state IN ('pending','legacy')))
       SELECT *, count(*) OVER()::int AS total FROM filtered
       ORDER BY COALESCE(last_interaction,updated_at) DESC,id LIMIT 50 OFFSET $3`,
       [query, tag, (page - 1) * 50, visibleResults]);
     return { items: rows.rows.map(row => ({
       id: row.id, full_name: row.full_name, phone_e164: row.phone_e164,
       email: row.email, identity_verified_at: row.identity_verified_at,
-      consent_form_date: row.consent_form_date, consent_verified_at: row.consent_verified_at,
+      representation_required:row.representation_required,representative_verified_at:row.representative_verified_at,
+      consent_state:row.consent_state, allowed:row.allowed, consent_form_date: row.consent_form_date, consent_verified_at: row.consent_verified_at,
       tags: row.tags, notes: row.notes, updated_at: row.updated_at,
       last_interaction: row.last_interaction,
       automatic_tags: automaticTags(row, visibleResults)
@@ -165,7 +167,10 @@ export const workspaceRoutes: FastifyPluginAsync = async app => {
     const timeline = [...events.rows, ...notices.rows.map(row => ({
       kind: 'aviso de resultado', at: row.created_at, detail: { status: row.state }
     }))].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 20);
-    return { conversation: conversation.rows[0] ?? null, quote: quote.rows[0] ?? null,
+    const history=await db.query(`SELECT h.state,h.channel,h.version,h.recorded_at,h.recipient,h.prompt,u.display_name
+      FROM consent_history h LEFT JOIN staff_users u ON u.id=h.actor
+      WHERE h.contact_id=$1 ORDER BY h.id DESC LIMIT 100`,[id]);
+    return { contactId:id, history:history.rows,conversation: conversation.rows[0] ?? null, quote: quote.rows[0] ?? null,
       nextAppointment: appointment.rows[0] ?? null, timeline };
   });
 };

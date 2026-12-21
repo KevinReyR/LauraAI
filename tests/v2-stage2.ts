@@ -21,7 +21,9 @@ const {dashboardRoutes}=await import('../apps/api/src/routes/dashboard.js');
 const {workspaceRoutes}=await import('../apps/api/src/routes/workspace.js');
 const {contentRoutes}=await import('../apps/api/src/routes/content.js');
 const {mapRoutes,match}=await import('../apps/api/src/routes/maps.js');
+const {contactRoutes}=await import('../apps/api/src/routes/contacts.js');
 const app=Fastify();
+await app.register(contactRoutes,{prefix:'/api'});
 await app.register(mapRoutes,{prefix:'/api'});
 app.setErrorHandler((error,_request,reply)=>reply.code((error as {statusCode?:number}).statusCode??500)
   .send({error:error.message}));
@@ -402,7 +404,10 @@ try {
   assert.match(combinedName.response,/Exámenes: (?:Glucosa, Hemograma|Hemograma, Glucosa)/i);
   assert.match(combinedName.response,/37\.000/);
   assert.match(combinedName.response,/¿Confirmas la cita\?/);
+  process.env.SAINSA_CONSENT_ENABLED='true';
+  process.env.SAINSA_CONSENT_POLICY_URL='https://example.test/privacidad.html';
   const combinedConfirm=await processForPhone(combinedPhone,'Sí, confirmo',{},null);
+  process.env.SAINSA_CONSENT_ENABLED='false';
   assert.match(combinedConfirm.response,/confirmada/i);
   const combinedAppointments=await db.query<{id:string;minutes:number;count:number}>(
     `SELECT a.id,EXTRACT(EPOCH FROM (a.ends_at-a.starts_at))/60 AS minutes,
@@ -1104,5 +1109,110 @@ try {
   const token=(await post('/messages/claim',{limit:100})).json().items.find((m:any)=>m.id===pinId).processing_token;
   const geoQuote=await post('/messages/'+pinId+'/respond',{claimToken:token});
   assert.match(geoQuote.json().response,/Desplazamiento:.*12\.000/i,geoQuote.body);
+  process.env.SAINSA_CONSENT_ENABLED='true';
+  process.env.SAINSA_CONSENT_POLICY_URL='https://example.test/privacidad.html';
+  const patient=combinedStart.message.contactId;
+  const consentStatus=async()=> (await db.query('SELECT consent_state,communication_allowed(c) AS allowed,consent_request FROM contacts c WHERE id=$1',[patient])).rows[0];
+  const confirmation=(await db.query(`UPDATE integration_outbox SET status='processing',claim_token=gen_random_uuid(),
+    locked_until=now()+interval '1 minute' WHERE payload->>'newBooking'=$1 RETURNING id,claim_token`,[combinedAppointments.rows[0]!.id])).rows[0];
+  const claimConsent=async()=>(await post('/outbox/claim',{kind:'whatsapp.assistant.reply',limit:100})).json().items
+    .find((e:any)=>e.payload.consentRequest&&e.payload.contactId===patient);
+  assert.equal(await claimConsent(),undefined);
+  const complete=await post('/outbox/'+confirmation.id+'/complete',{success:true,externalId:randomUUID(),claimToken:confirmation.claim_token});
+  assert.equal(complete.statusCode,200,complete.body);
+  const requestEvent=await claimConsent();
+  assert.ok(requestEvent);
+  assert.equal((await post('/outbox/'+requestEvent.id+'/authorize',{claimToken:requestEvent.claim_token})).json().authorized,true);
+  assert.equal((await consentStatus()).consent_state,'pending');
+  const prompt=(await db.query(`SELECT payload FROM integration_outbox WHERE payload->>'consentRequest'=$1`,[(await consentStatus()).consent_request])).rows[0].payload;
+  assert.deepEqual(prompt.buttons.map((b:any)=>b.title),['Autorizo','No Autorizo']);
+  const inboundConsent=async(body:string,interactiveId='',phone=combinedPhone,externalId=randomUUID())=>{
+    const res=await post('/inbound',{events:[{eventType:'message',phone,body,interactiveId,
+      messageType:interactiveId?'button':'text',externalId}]});
+    assert.equal(res.statusCode,200,res.body);
+  };
+  const staffConsent=async(action:string,payload={},method:'PATCH'|'POST'='POST')=>{
+    const res=await app.inject({method,url:'/api/contacts/'+patient+action,payload,
+      headers:{authorization:'Bearer '+adminSession}});
+    assert.equal(res.statusCode,200,res.body);
+  };
+  await inboundConsent('Autorizo',prompt.buttons[0].id,geoPhone);
+  assert.equal((await consentStatus()).allowed,false);
+  await inboundConsent('No Autorizo',prompt.buttons[1].id);
+  await inboundConsent('Autorizo',prompt.buttons[0].id);
+  assert.equal((await consentStatus()).consent_state,'declined');
+  await inboundConsent('Activar comunicaciones');
+  const acceptId='consent:yes:'+(await consentStatus()).consent_request;
+  const duplicateId=randomUUID();
+  await inboundConsent('Autorizo',acceptId,combinedPhone,duplicateId);
+  await inboundConsent('Autorizo',acceptId,combinedPhone,duplicateId);
+  assert.equal((await consentStatus()).allowed,true);
+  process.env.SAINSA_V2_REMINDERS_ENABLED='true';
+  process.env.SAINSA_APPOINTMENT_REMINDER_TEMPLATE='template_ficticia';
+  await db.query("UPDATE v2_reminder_policy SET enabled=true,approved_text=$1 WHERE key='near'",[APPOINTMENT_REMINDER_TEXT]);
+  const scheduled=combinedAppointments.rows[0]!.id;
+  await db.query(`UPDATE appointments SET starts_at=now()+interval '2 hours 5 minutes',
+    ends_at=now()+interval '3 hours 5 minutes',sync_state='synced' WHERE id=$1`,[scheduled]);
+  await db.query(`INSERT INTO integration_outbox(kind,dedupe_key,payload,consumer_version,status)
+    VALUES('calendar.upsert','confirmed-consent',$1,2,'done')`,[JSON.stringify({appointmentId:scheduled})]);
+  assert.equal((await post('/reminders/enqueue',{})).json().queued,1);
+  const queuedConsent=(await db.query(`UPDATE integration_outbox SET status='processing',
+    claim_token=gen_random_uuid(),locked_until=now()+interval '1 minute'
+    WHERE kind='whatsapp.appointment.reminder' AND payload->>'appointmentId'=$1 RETURNING id,claim_token`,[scheduled])).rows[0];
+  const canSend=async()=> (await post('/outbox/'+queuedConsent.id+'/authorize',{claimToken:queuedConsent.claim_token})).json().authorized;
+  assert.equal(await canSend(),true);
+  await inboundConsent('Revocar autorización');
+  assert.equal(await canSend(),false);
+  assert.equal((await consentStatus()).consent_state,'revoking');
+  assert.equal((await consentStatus()).allowed,false);
+  await staffConsent('/resolve-revocation');
+  await db.query("UPDATE conversations SET mode='bot' WHERE contact_id=$1",[patient]);
+  await inboundConsent('Activar comunicaciones');
+  await inboundConsent('Autorizo','consent:yes:'+(await consentStatus()).consent_request);
+  assert.equal((await consentStatus()).allowed,true);
+  assert.equal(await canSend(),false,'obsolete reminder after reactivation');
+  await staffConsent('',{phone:'+573210000092',email:'persona@example.test'},'PATCH');
+  assert.equal((await consentStatus()).consent_state,'verify');
+  await staffConsent('/verify-identity');
+  assert.equal((await consentStatus()).allowed,false);
+  await inboundConsent('Autorizo',acceptId);
+  assert.equal((await consentStatus()).allowed,false);
+  await inboundConsent('Hola','','+573210000092');
+  assert.equal((await consentStatus()).consent_state,'pending');
+  await inboundConsent('Autorizo','consent:yes:'+(await consentStatus()).consent_request,'+573210000092');
+  assert.equal((await consentStatus()).allowed,true);
+  await staffConsent('/verify-consent',{formDate:nextDate(0),accepted:false});
+  assert.equal((await consentStatus()).consent_state,'declined');
+  assert.equal((await db.query("SELECT id FROM consent_history WHERE contact_id=$1 AND state='accepted'",[patient])).rowCount,3);
+  await staffConsent('/representation',{verified:false});
+  const paperFor=(contactId:string,session:string)=>app.inject({method:'POST',
+    url:'/api/contacts/'+contactId+'/verify-consent',headers:{authorization:'Bearer '+session},
+    payload:{accepted:true,formDate:nextDate(0)}});
+  assert.equal((await paperFor(patient,adminSession)).statusCode,409);
+  await staffConsent('/representation',{verified:true});
+  assert.equal((await paperFor(patient,managerSession)).statusCode,403);
+  assert.equal((await paperFor(patient,auxiliarySession)).statusCode,409);
+  const individual=await paperFor(patient,adminSession);
+  assert.equal(individual.statusCode,200,individual.body);
+  const visitMembers=(await db.query('SELECT contact_id FROM v2_home_visit_members WHERE visit_id=$1',[shared.json().id])).rows;
+  const secondId=visitMembers[1].contact_id;
+  const prevHistory=async()=> (await db.query('SELECT id FROM consent_history WHERE contact_id=$1',[secondId])).rowCount;
+  const beforePaper=await prevHistory();
+  await db.query(`UPDATE v2_home_visits SET assigned_to=$1 WHERE id=$2`,[staffForRoute,shared.json().id]);
+  await db.query(`UPDATE appointments SET status='confirmed',starts_at=now(),ends_at=now()+interval '1 hour'
+    WHERE v2_home_visit_id=$1 AND contact_id=$2`,[shared.json().id,visitMembers[0].contact_id]);
+  const paper=await paperFor(visitMembers[0].contact_id,auxiliarySession);
+  assert.equal(paper.statusCode,200,paper.body);
+  assert.equal(await prevHistory(),beforePaper);
+  const timeline=await app.inject({method:'GET',url:'/api/contacts/'+patient+'/overview',
+    headers:{authorization:'Bearer '+adminSession}});
+  assert.ok(timeline.json().history.some((h:any)=>h.prompt?.includes('privacidad.html')));
+  await staffConsent('/request-revocation');
+  assert.equal((await consentStatus()).allowed,false);
+  await staffConsent('/resolve-revocation');
+  assert.equal((await consentStatus()).consent_state,'revoked');
+  await inboundConsent('Quiero eliminar mis datos','',geoPhone);
+  assert.equal((await db.query("SELECT count(*)::int AS count FROM integration_outbox WHERE payload->>'reason'='data_erasure_request'")).rows[0].count,1);
+  process.stdout.write('Consent integration passed.\n');
   process.stdout.write('V2 stage-2 integration behavior passed.\n');
 } finally {await app.close();await db.end();}
