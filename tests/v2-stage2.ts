@@ -512,6 +512,14 @@ try {
   assert.ok(pmButtons.every(b=>/p/i.test(b.title)));
   const pmMore=await processForPhone(periodPhone,'Más horarios',{},'faq');
   assert.equal((await slotButtons(pmMore.message.messageId)).length,2);
+  await db.query("INSERT INTO services(name,category,price_cop,duration_minutes,is_test) VALUES('Prueba de embarazo','clinico',25000,30,false)");
+  const restart=await processForPhone(periodPhone,'Hola, quisiera agendar una cita para una prueba de embarazo',{},'appointment_query');
+  assert.match(restart.response,/prueba de embarazo.*fecha/i);
+  assert.equal((await slotButtons(restart.message.messageId)).length,0);
+  assert.equal((await db.query('SELECT expires_at<=now() AS expired FROM appointment_offers WHERE id=$1',
+    [((await slotButtons(pmMore.message.messageId))[0]!).id.slice(6)])).rows[0].expired,true);
+  const freshDay=await processForPhone(periodPhone,buttonDate,{},null);
+  assert.equal((await slotButtons(freshDay.message.messageId)).length,3);
   await db.query('UPDATE availability_rules SET active=false WHERE id=$1',[afternoonRule]);
   const selectedButton=await processForPhone(buttonPhone,laterButtons.rows[0]!.buttons[0]!.title,
     {},null,laterButtons.rows[0]!.buttons[0]!.id);

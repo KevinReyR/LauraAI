@@ -218,6 +218,20 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       const resetTopic=/\b(olvida lo anterior|empecemos de nuevo|empezar de nuevo|nuevo tema)\b/.test(input);
       if(resetTopic) topic=null;
       const direct=classifyV2(current.body);
+      // A new, explicit booking supersedes an unfinished selection, never a confirmed appointment.
+      const explicitBooking=['onsite_booking','home_booking'].includes(direct[0]!)&&
+        !current.metadata.interactiveId&&!resetTopic&&!/\b(antes de|resultados?|entrega|preparacion)\b/.test(input)&&
+        /\b((?:agendar|reservar) (?:una |la )?(?:cita|prueba|examen)|quiero una cita|necesito una cita|una cita para)\b/.test(input);
+      if(explicitBooking&&['select_time','booking_date','collect_name','collect_address',
+          'confirm_booking','reschedule_offer','reschedule_date'].includes(state.conversation_stage)){
+        await client.query(`UPDATE appointment_offers SET expires_at=now() WHERE conversation_id=$1
+          AND consumer_version=2 AND redeemed_at IS NULL AND expires_at>now()`,[current.conversation_id]);
+        Object.assign(state,{conversation_stage:'idle',current_intent:null,requested_date:null,
+          pending_intents:[],pending_confirmation:null,appointment_id:null,selected_services:[],
+          selected_modality:null,selected_location:null,selected_address:null,
+          selected_coverage_zone_id:null,selected_patient_name:null,quote_id:null});
+        topic=null;
+      }
       let intents=hint??direct;
       if(resetTopic) intents=['greeting'];
       if (['greeting','emergency','human_handoff','appointment_reschedule','appointment_cancel',
@@ -343,7 +357,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
              OR (s.id=$2 AND EXISTS(SELECT 1 FROM v2_exams e WHERE e.service_id=s.id)))
            ORDER BY s.name LIMIT 20`,[input,catalogServiceId]);
         catalogCandidates=matchedService.rows;
-        if(!matchedService.rowCount&&nextIntent==='exam_search')
+        if(!matchedService.rowCount&&(nextIntent==='exam_search'||explicitBooking))
           referenceMatches=searchCatalogReferences(current.body,await catalogReferences(client),3);
         if(!matchedService.rowCount&&!referenceMatches.length&&topic?.kind==='catalog'&&
             followup(current.body)){
@@ -384,6 +398,8 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
               ? [...new Set([...selectedServices,...ids])]:ids;
         }
       }
+      if(explicitBooking&&!selectedServices.length&&(referenceMatches.length||catalogNotFound||
+          (catalogAmbiguous&&catalogCandidates.length>1))) nextIntent='exam_search';
       if(selectedServices.length>1){
         const included=await client.query<{exam_id:string}>(
           `SELECT DISTINCT exam_id::text FROM v2_package_components
@@ -769,6 +785,9 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
           if(kind==='domicilio'){
             const facts=await bookingFacts(client,selectedServices,kind,selectedCoverageZoneId);
             response=`Sí, tenemos cobertura. ${facts.items.map(x=>x.name).join(', ')}: ${money(facts.servicesTotal)}. Desplazamiento: ${money(facts.travelFee)}. Total: ${money(facts.total)}. ¿Qué fecha te gustaría para la cita?`;
+          }else if(catalogCandidates.length){
+            const facts=await bookingFacts(client,selectedServices,kind,null);
+            response=`¡Claro! En SAINSA IPS ofrecemos ${facts.items.map(x=>x.name).join(', ')}. ¿Qué fecha te gustaría para la cita?`;
           }else response='¿Qué fecha te gustaría para la cita? Si prefieres, también puedo buscar para mañana.';
         }else if(!response){
           if(kind==='sede'&&!selectedLocation){
