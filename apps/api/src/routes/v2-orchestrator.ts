@@ -96,6 +96,11 @@ const localTime=(value:Date)=>new Intl.DateTimeFormat('es-CO',
   {timeZone:'America/Bogota',hour:'numeric',minute:'2-digit',hour12:true}).format(value);
 const localDateTime=(value:Date)=>value.toLocaleString('es-CO',
   {timeZone:'America/Bogota',dateStyle:'full',timeStyle:'short'});
+function timePeriod(input:string){
+  if(/\b(?:en|por|de) la tarde\b|\b(?:en|por) las tardes\b/.test(input)) return 'tarde';
+  if(/\b(?:en|por|de) la manana\b|\b(?:en|por) las mananas\b/.test(input)) return 'mañana';
+  return null;
+}
 function desiredMinutes(value:string):number|null{
   const input=normalized(value);
   const found=input.match(/(?:a las? |las? )(\d{1,2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?/)??
@@ -104,6 +109,7 @@ function desiredMinutes(value:string):number|null{
   if(!found) return null;
   let hour=Number(found[1]),minute=Number(found[2]??0);
   if(hour>23||minute>59) return null;
+  if(!found[3]&&timePeriod(input)==='tarde'&&hour>0&&hour<12)hour+=12;
   if(found[3]){if(hour>12||hour===0) return null;
     if(found[3].startsWith('p')&&hour<12) hour+=12;
     if(found[3].startsWith('a')&&hour===12) hour=0;
@@ -283,6 +289,15 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       const pin=current.metadata.point as number[]|undefined;
       const addressInput=!!pin||(/\d/.test(current.body)&&/[,#]|\b(calle|carrera|cra|cl|avenida|diagonal|transversal)\b/i.test(current.body));
       if(geo&&state.selected_modality==='domicilio'&&addressInput&&!intents.some(i=>['emergency','human_handoff','appointment_cancel'].includes(i))) intents=['home_booking'];
+      // Slot navigation is a reply to the active booking, even if the model guessed a query.
+      const moreSlots=/^(?:(?:quiero|puedo|me puedes mostrar|hay) )?(?:ver )?(?:mas|otros|otras) (?:horarios|opciones|cupos|horas)(?: por favor)?$/.test(compact(input));
+      const period=timePeriod(input);
+      const choosing=state.conversation_stage==='select_time';
+      const slotReply=(choosing||state.conversation_stage==='booking_date')&&
+        (state.current_intent==='onsite_booking'||state.current_intent==='home_booking')&&
+        (moreSlots||String(current.metadata.interactiveId??'').startsWith('offer:')||
+          (direct[0]==='unknown'&&(period||desiredMinutes(input)!==null||dateFromMessage(input))));
+      if(slotReply&&!code)intents=[state.current_intent as Intent];
       if(acceptedHandoff)intents=['human_handoff'];
       let response='';
       let newBooking:string|undefined;
@@ -316,7 +331,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       else if (/\bsede|presencial\b/.test(input)) selectedModality='sede';
       if(selectedModality!==state.selected_modality){selectedCoverageZoneId=null;
         selectedAddress=null;pendingConfirmation=null;}
-      if (intents.some(intent=>['exam_search','onsite_booking','home_booking'].includes(intent))) {
+      if (!slotReply&&intents.some(intent=>['exam_search','onsite_booking','home_booking'].includes(intent))) {
         const matchedService=await client.query<{id:string;name:string}>(
           `SELECT DISTINCT s.id,s.name FROM services s
            LEFT JOIN v2_exam_synonyms y ON y.exam_id=s.id
@@ -684,26 +699,26 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
             stage='confirm_booking';response='¿Confirmas los datos de la cita? Responde «sí, confirmo» o dime qué deseas cambiar.';
           }
         }
-        if(!response&&state.conversation_stage==='select_time'&&!newDate&&!(geo&&addressInput)){
+        const paging=choosing&&moreSlots&&!newDate;
+        const lastMinute=paging&&typeof state.pending_confirmation?.afterMinute==='number'
+          ?state.pending_confirmation.afterMinute:null;
+        if(!response&&choosing&&!moreSlots&&!period&&!newDate&&!(geo&&addressInput)){
           const offers=await client.query<{id:string;starts_at:Date}>(`SELECT id,starts_at
             FROM appointment_offers WHERE conversation_id=$1 AND contact_id=$2
             AND consumer_version=2 AND expires_at>now() AND redeemed_at IS NULL
-            ORDER BY starts_at LIMIT 5`,[current.conversation_id,person.contact_id]);
+            AND appointment_id IS NULL ORDER BY starts_at LIMIT 3`,[current.conversation_id,person.contact_id]);
           const interactiveId=typeof current.metadata?.interactiveId==='string'
             ?current.metadata.interactiveId:'';
           const buttonId=/^offer:([0-9a-f-]{36})$/i.exec(interactiveId)?.[1];
-          const more=/^(mas horarios|ver mas horarios|mas opciones)$/.test(input);
-          const ordinal=/^[1-5]$/.test(input)?Number(input)-1:-1;
+          const ordinal=/^[1-3]$/.test(input)?Number(input)-1:-1;
           const minutes=desiredMinutes(current.body);
           const chosen=interactiveId.startsWith('offer:')
             ?offers.rows.find(row=>row.id===buttonId)
             :ordinal>=0?offers.rows[ordinal]:offers.rows.find(row=>
               minutes!==null&&slotMinutes(row.starts_at)===minutes);
-          if(more&&offers.rows.length>3){
-            stage='select_time';
-            replyButtons=offers.rows.slice(3).map(row=>({id:`offer:${row.id}`,
-              title:localTime(row.starts_at)}));
-            response='También tengo estos horarios. Elige el que mejor te quede o escríbeme otra hora.';
+          if(!chosen&&minutes!==null&&!interactiveId&&ordinal<0){
+            // A typed time can be outside the three displayed slots. Recheck the full day.
+            pendingConfirmation=null;
           }else if(!chosen){
             stage='select_time';response=interactiveId.startsWith('offer:')
               ?'Ese horario ya no está disponible. Dime qué fecha prefieres y busco opciones nuevas.'
@@ -768,50 +783,71 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
               locationId:selectedLocation??undefined,
               durationMinutes:facts.duration});
             const requestedTime=geo&&addressInput?null:desiredMinutes(current.body);
-            const slots=(available.items as Array<{rule_id:string;starts_at:Date}>).slice(0,5);
-            await client.query(`UPDATE appointment_offers SET expires_at=now() WHERE conversation_id=$1
-              AND consumer_version=2 AND redeemed_at IS NULL`,[current.conversation_id]);
-            const offers:Array<{id:string;starts_at:Date}>=[];
-            for(const slot of slots){
-              for(let retry=0;retry<5;retry++){
-                const code=String(randomInt(100000,1000000));
-                try{
-                  await client.query('SAVEPOINT guided_offer');
-                  const inserted=await client.query<{id:string}>(`INSERT INTO appointment_offers
-                    (code,contact_id,conversation_id,service_id,rule_id,starts_at,address,
-                    coverage_zone_id,consumer_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,2)
-                    RETURNING id`,[code,person.contact_id,current.conversation_id,
-                    selectedServices[0],slot.rule_id,slot.starts_at,selectedAddress,
-                    selectedCoverageZoneId]);
-                  await client.query('RELEASE SAVEPOINT guided_offer');
-                  offers.push({id:inserted.rows[0]!.id,starts_at:slot.starts_at});break;
-                }catch(error){await client.query('ROLLBACK TO SAVEPOINT guided_offer');
-                  if((error as {code?:string}).code!=='23505'||retry===4) throw error;}
-              }
-            }
-            if(!offers.length){
-              if(selectedServices.length>1){
-                stage='shared_duration_handoff';nextIntent='human_handoff';
-                response='No encontré un cupo que alcance para todos esos exámenes. Te comunico con Recepción para organizar la cita completa.';
-                await client.query(`UPDATE conversations SET mode='human',assigned_to=NULL,
-                  updated_at=now() WHERE id=$1`,[current.conversation_id]);
-                await client.query(`INSERT INTO integration_outbox(kind,dedupe_key,payload,
-                  consumer_version,priority) VALUES('staff.notification',$1,$2,2,20)
-                  ON CONFLICT(dedupe_key) DO NOTHING`,[`v2-duration:${id}`,
-                  JSON.stringify({conversationId:current.conversation_id,reason:'composite_duration'})]);
-              }else{stage='booking_date';
-                response='No encontré cupos para ese día. ¿Probamos otra fecha?';}
+            const allSlots=(available.items as Array<{rule_id:string;starts_at:Date}>)
+              .filter((row,i,rows)=>i===0||row.starts_at.getTime()!==rows[i-1]!.starts_at.getTime());
+            const preference=period??(paging?state.pending_confirmation?.period:null);
+            const preferredSlots=preference?allSlots.filter(slot=>
+              preference==='tarde'?slotMinutes(slot.starts_at)>=720:slotMinutes(slot.starts_at)<720):allSlots;
+            const fallback=Boolean(!paging&&preference&&!preferredSlots.length&&allSlots.length);
+            const matching=fallback?allSlots:preferredSlots;
+            // Older conversations have offers but no cursor. Their first three slots were visible.
+            const after=paging?(lastMinute??(matching[2]?slotMinutes(matching[2].starts_at):-1)):-1;
+            const remaining=matching.filter(slot=>slotMinutes(slot.starts_at)>after);
+            const exactSlot=remaining.find(slot=>slotMinutes(slot.starts_at)===requestedTime);
+            const slots=exactSlot?[exactSlot]:remaining.slice(0,3);
+            if(!slots.length&&paging){
+              stage='select_time';
+              response='No hay más cupos en esa franja. Puedes elegir una de las últimas opciones, escribir otra hora o pedirme otra fecha.';
             }
             else{
-              const exact=offers.find(row=>requestedTime!==null&&slotMinutes(row.starts_at)===requestedTime);
-              if(exact){pendingConfirmation={offerId:exact.id};stage='collect_name';
-                response=`Sí, tenemos ${localTime(exact.starts_at)}. ¿Me confirmas el nombre completo del paciente?`;}
-              else{stage='select_time';
-                replyButtons=offers.slice(0,3).map(row=>({id:`offer:${row.id}`,
-                  title:localTime(row.starts_at)}));
-                response=`Tengo estos horarios para ${requestedDate}. ¿Cuál te queda mejor?`+
-                  (offers.length>3?' Si quieres ver otros, responde «Más horarios».':'');
-                if(requestedTime!==null) response=`No encontré las ${current.body.trim()} entre los cupos disponibles. `+response;}
+              await client.query(`UPDATE appointment_offers SET expires_at=now() WHERE conversation_id=$1
+                AND consumer_version=2 AND redeemed_at IS NULL`,[current.conversation_id]);
+              const offers:Array<{id:string;starts_at:Date}>=[];
+              for(const slot of slots){
+                for(let retry=0;retry<5;retry++){
+                  const code=String(randomInt(100000,1000000));
+                  try{
+                    await client.query('SAVEPOINT guided_offer');
+                    const inserted=await client.query<{id:string}>(`INSERT INTO appointment_offers
+                      (code,contact_id,conversation_id,service_id,rule_id,starts_at,address,
+                      coverage_zone_id,consumer_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,2)
+                      RETURNING id`,[code,person.contact_id,current.conversation_id,
+                      selectedServices[0],slot.rule_id,slot.starts_at,selectedAddress,
+                      selectedCoverageZoneId]);
+                    await client.query('RELEASE SAVEPOINT guided_offer');
+                    offers.push({id:inserted.rows[0]!.id,starts_at:slot.starts_at});break;
+                  }catch(error){await client.query('ROLLBACK TO SAVEPOINT guided_offer');
+                    if((error as {code?:string}).code!=='23505'||retry===4) throw error;}
+                }
+              }
+              if(!offers.length){
+                if(selectedServices.length>1){
+                  stage='shared_duration_handoff';nextIntent='human_handoff';
+                  response='No encontré un cupo que alcance para todos esos exámenes. Te comunico con Recepción para organizar la cita completa.';
+                  await client.query(`UPDATE conversations SET mode='human',assigned_to=NULL,
+                    updated_at=now() WHERE id=$1`,[current.conversation_id]);
+                  await client.query(`INSERT INTO integration_outbox(kind,dedupe_key,payload,
+                    consumer_version,priority) VALUES('staff.notification',$1,$2,2,20)
+                    ON CONFLICT(dedupe_key) DO NOTHING`,[`v2-duration:${id}`,
+                    JSON.stringify({conversationId:current.conversation_id,reason:'composite_duration'})]);
+                }else{stage='booking_date';
+                  response='No encontré cupos para ese día. ¿Probamos otra fecha?';}
+              }
+              else{
+                const exact=offers.find(row=>requestedTime!==null&&slotMinutes(row.starts_at)===requestedTime);
+                if(exact){pendingConfirmation={offerId:exact.id};stage='collect_name';
+                  response=`Sí, tenemos ${localTime(exact.starts_at)}. ¿Me confirmas el nombre completo del paciente?`;}
+                else{stage='select_time';
+                  pendingConfirmation={afterMinute:slotMinutes(offers[offers.length-1]!.starts_at),
+                    period:fallback?null:preference};
+                  replyButtons=offers.map(row=>({id:`offer:${row.id}`,
+                    title:localTime(row.starts_at)}));
+                  response=(fallback?'No hay cupos en la '+preference+' para esa fecha. Como alternativa, ':'')+
+                    (paging?'Estos son otros horarios para ':fallback?'tengo estos horarios para ':'Tengo estos horarios para ')+
+                    requestedDate+'. ¿Cuál te queda mejor?'+
+                    (remaining.length>3?' Si quieres ver otros, responde «Más horarios».':'');
+                  if(requestedTime!==null) response='La hora que pediste no está disponible. '+response;}
+              }
             }
           }
         }

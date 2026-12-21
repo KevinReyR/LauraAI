@@ -480,11 +480,39 @@ try {
      WHERE dedupe_key=$1`,[`v2-reply:${buttonStart.message.messageId}`]);
   assert.equal(firstButtons.rows[0]!.buttons.length,3);
   assert.ok(firstButtons.rows[0]!.buttons.every(button=>button.id.startsWith('offer:')));
-  const later=await processForPhone(buttonPhone,'Más horarios',{},null);
+  const later=await processForPhone(buttonPhone,'Mas horarios',{},'appointment_query');
   const laterButtons=await db.query<{buttons:Array<{id:string;title:string}>}>(
     `SELECT payload->'buttons' AS buttons FROM integration_outbox
      WHERE dedupe_key=$1`,[`v2-reply:${later.message.messageId}`]);
-  assert.equal(laterButtons.rows[0]!.buttons.length,2);
+  assert.equal(laterButtons.rows[0]!.buttons.length,3);
+  assert.ok(laterButtons.rows[0]!.buttons.every(b=>!firstButtons.rows[0]!.buttons.some(f=>b.title===f.title)));
+  const periodPhone='+573230001121';
+  const slotButtons=async(messageId:string)=>(await db.query(
+    "SELECT payload->'buttons' AS buttons FROM integration_outbox WHERE dedupe_key=$1",
+    ['v2-reply:'+messageId])).rows[0].buttons as Array<{title:string;id:string}>;
+  const morningOnly=await processForPhone(periodPhone,
+    'Quiero una cita de Hemograma en sede el '+buttonDate+' en la tarde',{},'onsite_booking');
+  assert.match(morningOnly.response,/No hay cupos en la tarde/);
+  const seen=new Set((await slotButtons(morningOnly.message.messageId)).map(b=>b.title));
+  for(let page=0;page<5;page++){
+    const nextPage=await processForPhone(periodPhone,'¿Más horarios?',{},'appointment_query');
+    const buttons=await slotButtons(nextPage.message.messageId);
+    if(!buttons.length){assert.match(nextPage.response,/No hay más cupos/);break;}
+    assert.ok(buttons.length<=3);
+    for(const b of buttons){assert.ok(!seen.has(b.title));seen.add(b.title);}
+  }
+  assert.ok(seen.size>=8);
+  const afternoonRule=(await db.query(`INSERT INTO availability_rules
+    (kind,location_id,weekday,start_time,end_time,slot_minutes,capacity)
+    VALUES('sede',$1,$2,'14:00','16:30',30,1) RETURNING id`,[location,weekday(buttonDate)])).rows[0].id;
+  const pm=await processForPhone(periodPhone,'En la tarde',{},'appointment_query');
+  assert.match(pm.response,/Más horarios/);
+  const pmButtons=await slotButtons(pm.message.messageId);
+  assert.equal(pmButtons.length,3);
+  assert.ok(pmButtons.every(b=>/p/i.test(b.title)));
+  const pmMore=await processForPhone(periodPhone,'Más horarios',{},'faq');
+  assert.equal((await slotButtons(pmMore.message.messageId)).length,2);
+  await db.query('UPDATE availability_rules SET active=false WHERE id=$1',[afternoonRule]);
   const selectedButton=await processForPhone(buttonPhone,laterButtons.rows[0]!.buttons[0]!.title,
     {},null,laterButtons.rows[0]!.buttons[0]!.id);
   assert.match(selectedButton.response,/nombre completo/i);
