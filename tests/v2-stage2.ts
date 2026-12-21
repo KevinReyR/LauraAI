@@ -23,6 +23,8 @@ const {contentRoutes}=await import('../apps/api/src/routes/content.js');
 const {mapRoutes,match}=await import('../apps/api/src/routes/maps.js');
 const {contactRoutes}=await import('../apps/api/src/routes/contacts.js');
 const app=Fastify();
+const {conversationRoutes}=await import('../apps/api/src/routes/conversations.js');
+await app.register(conversationRoutes,{prefix:'/api'});
 await app.register(contactRoutes,{prefix:'/api'});
 await app.register(mapRoutes,{prefix:'/api'});
 app.setErrorHandler((error,_request,reply)=>reply.code((error as {statusCode?:number}).statusCode??500)
@@ -158,7 +160,8 @@ try {
   assert.equal(referenced.statusCode,200,referenced.body);
   assert.equal(referenced.json().items[0].name,'ÁCIDO FÓLICO');
   assert.equal(referenced.json().items[0].priceCents,null);
-  const referenceReply=await processForPhone('+57318'+String(Math.floor(Math.random()*1e8)).padStart(8,'0'),
+  const referencePhone='+57318'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
+  const referenceReply=await processForPhone(referencePhone,
     '¿Cuánto cuesta el ácido fólico?',{catalogNotFound:false});
   assert.match(referenceReply.response,/ÁCIDO FÓLICO.*tarifa aún no está cargada/i);
   const pluralPhone='+57319'+String(Math.floor(Math.random()*1e8)).padStart(8,'0');
@@ -1213,6 +1216,37 @@ try {
   assert.equal((await consentStatus()).consent_state,'revoked');
   await inboundConsent('Quiero eliminar mis datos','',geoPhone);
   assert.equal((await db.query("SELECT count(*)::int AS count FROM integration_outbox WHERE payload->>'reason'='data_erasure_request'")).rows[0].count,1);
+  const handoff=await processForPhone(referencePhone,'Sí',{},null);
+  assert.match(handoff.response,/equipo de Recepción/i);
+  const chatId=handoff.message.conversationId;
+  const staffAction=(action:string,session=adminSession)=>app.inject({method:'POST',
+    url:'/api/conversations/'+chatId+'/'+action,headers:{authorization:'Bearer '+session},
+    payload:action==='reply'?{body:'Buen día, ¿en qué podemos ayudarte?'}:{}});
+  assert.equal((await staffAction('reply')).statusCode,409);
+  assert.equal((await staffAction('take',auxiliarySession)).statusCode,403);
+  assert.equal((await staffAction('take')).statusCode,200);
+  for(const action of ['take','close','reply','return']){
+    assert.ok((await staffAction(action,catalogSession)).statusCode>=400);
+  }
+  const responseFromStaff=await staffAction('reply');
+  assert.equal(responseFromStaff.statusCode,201,responseFromStaff.body);
+  const queuedReply=(await post('/outbox/claim',{kind:'whatsapp.text',limit:100})).json().items
+    .find((item:any)=>item.payload.messageId===responseFromStaff.json().messageId);
+  assert.equal(queuedReply.payload.to,referencePhone);
+  assert.match(queuedReply.payload.text,/Buen día/);
+  const route='/outbox/'+queuedReply.id;
+  const claimToken=queuedReply.claim_token;
+  assert.equal((await post(route+'/authorize',{claimToken})).json().authorized,true);
+  const staffDeliveryId=randomUUID();
+  const completion=await post(route+'/complete',{claimToken,success:true,externalId:staffDeliveryId});
+  assert.equal(completion.statusCode,200,completion.body);
+  await post('/inbound',{events:[{eventType:'status',externalId:staffDeliveryId,status:'delivered'}]});
+  const logged=await db.query('SELECT id,delivery_status FROM messages WHERE conversation_id=$1 AND body=$2',
+    [chatId,queuedReply.payload.text]);
+  assert.equal(logged.rowCount,1);
+  assert.equal(logged.rows[0].delivery_status,'delivered');
+  assert.equal((await staffAction('return')).statusCode,200);
+  process.stdout.write('Human handoff and V2 delivery passed.\n');
   process.stdout.write('Consent integration passed.\n');
   process.stdout.write('V2 stage-2 integration behavior passed.\n');
 } finally {await app.close();await db.end();}

@@ -134,7 +134,7 @@ export default function App() {
       </header>
       <main className="workspace" id="main-content">
         {view==='inicio' && <Dashboard api={api} />}
-        {view==='conversaciones' && <Conversations api={api} role={user.role}
+        {view==='conversaciones' && <Conversations api={api} role={user.role} userId={user.id}
           initialConversationId={conversationTarget} />}
         {view==='contactos' && <Contacts api={api} role={user.role}
           onOpenConversation={id=>{setConversationTarget(id);setView('conversaciones')}} />}

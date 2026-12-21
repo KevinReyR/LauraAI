@@ -221,9 +221,11 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       const code=input.match(/^([0-9]{6})(?:\s+(.+))?$/);
       if (code) intents=['appointment_query'];
       const explicitResultReply=/^(quiero mis resultados|recibir resultados|enviamelos|envialos)$/.test(input);
-      const resultReply=explicitResultReply||(/^(si|enviar)$/.test(input)&&
+      const acceptedHandoff=state.conversation_stage==='offer_handoff'&&
+        (affirmative(current.body)||/^(si,? por favor|claro|por favor|dale)[.!]?$/.test(input));
+      const resultReply=explicitResultReply||(!acceptedHandoff&&(/^(si|enviar)$/.test(input)&&
         !['confirm_booking','collect_name','collect_address','select_time',
-          'cancel_confirmation'].includes(state.conversation_stage));
+          'cancel_confirmation'].includes(state.conversation_stage)));
       const readyNotice=resultReply&&process.env.SAINSA_V2_RESULTS_ENABLED==='true'&&
         process.env.SAINSA_RESULT_TEMPLATE?await client.query(`SELECT 1 FROM result_notices
           WHERE contact_id=$1 AND consumer_version=2 AND state='notified'
@@ -269,6 +271,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       const pin=current.metadata.point as number[]|undefined;
       const addressInput=!!pin||(/\d/.test(current.body)&&/[,#]|\b(calle|carrera|cra|cl|avenida|diagonal|transversal)\b/i.test(current.body));
       if(geo&&state.selected_modality==='domicilio'&&addressInput&&!intents.some(i=>['emergency','human_handoff','appointment_cancel'].includes(i))) intents=['home_booking'];
+      if(acceptedHandoff)intents=['human_handoff'];
       let response='';
       let newBooking:string|undefined;
       let replyButtons:Array<{id:string;title:string}>=[];
@@ -964,6 +967,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         topic={kind:'appointment',label:'tu cita',...(appointmentId?{appointmentId}:{})};
       if(nextIntent==='results_query'&&response) topic={kind:'results',label:'tu consulta de resultados'};
       if(nextIntent==='emergency') topic=null;
+      if(response.endsWith('¿Quieres que te comunique?'))stage='offer_handoff';
       // A reply and the state transition are committed together. Retrying this message
       // cannot enqueue a second WhatsApp event.
       await client.query(`UPDATE conversation_state SET current_intent=$2,pending_intents=$3,

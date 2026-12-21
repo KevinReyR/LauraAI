@@ -24,7 +24,7 @@ export const conversationRoutes: FastifyPluginAsync = async (app) => {
     await requireStaff(request, ['administracion','recepcion','auxiliar']);
     const id = uuid((request.params as {id:string}).id);
     const conversation = await db.query(
-      `SELECT v.*,c.full_name,c.phone_e164,c.email FROM conversations v
+      `SELECT v.*,(SELECT display_name FROM staff_users WHERE id=v.assigned_to) AS assigned_name,c.full_name,c.phone_e164,c.email FROM conversations v
        JOIN contacts c ON c.id=v.contact_id WHERE v.id=$1`, [id]
     );
     if (!conversation.rowCount) throw new ApiError(404, 'Conversación no encontrada');
@@ -39,10 +39,10 @@ export const conversationRoutes: FastifyPluginAsync = async (app) => {
     const actor = await requireStaff(request, ['administracion','recepcion']);
     const id = uuid((request.params as {id:string}).id);
     const result = await db.query(
-      "UPDATE conversations SET mode='human',status='open',assigned_to=$2,updated_at=now() WHERE id=$1 RETURNING id",
+      "UPDATE conversations SET mode='human',status='open',assigned_to=$2,updated_at=now() WHERE id=$1 AND (assigned_to IS NULL OR assigned_to=$2) RETURNING id",
       [id, actor.id]
     );
-    if (!result.rowCount) throw new ApiError(404, 'Conversación no encontrada');
+    if (!result.rowCount) throw new ApiError(409, 'Otro asesor ya tomó la conversación. Actualiza la bandeja.');
     await audit(actor.id, 'conversation.take', 'conversation', id);
     return { ok: true };
   });
@@ -51,8 +51,8 @@ export const conversationRoutes: FastifyPluginAsync = async (app) => {
     const actor = await requireStaff(request, ['administracion','recepcion']);
     const id = uuid((request.params as {id:string}).id);
     const result = await db.query(
-      "UPDATE conversations SET mode='bot',status='open',assigned_to=NULL,updated_at=now() WHERE id=$1 AND mode='human' RETURNING id",
-      [id]
+      "UPDATE conversations SET mode='bot',status='open',assigned_to=NULL,updated_at=now() WHERE id=$1 AND mode='human' AND assigned_to=$2 RETURNING id",
+      [id,actor.id]
     );
     if (!result.rowCount) throw new ApiError(404, 'Conversación humana no encontrada');
     await db.query(`UPDATE conversation_state SET current_intent=NULL,pending_intents='{}',
@@ -69,8 +69,8 @@ export const conversationRoutes: FastifyPluginAsync = async (app) => {
     const actor = await requireStaff(request, ['administracion','recepcion']);
     const id = uuid((request.params as {id:string}).id);
     const result = await db.query(
-      "UPDATE conversations SET mode='bot',status='closed',assigned_to=NULL,updated_at=now() WHERE id=$1 RETURNING id",
-      [id]
+      "UPDATE conversations SET mode='bot',status='closed',assigned_to=NULL,updated_at=now() WHERE id=$1 AND mode='human' AND assigned_to=$2 RETURNING id",
+      [id,actor.id]
     );
     if (!result.rowCount) throw new ApiError(404, 'Conversación no encontrada');
     await db.query(`UPDATE conversation_state SET current_intent=NULL,pending_intents='{}',
@@ -91,18 +91,18 @@ export const conversationRoutes: FastifyPluginAsync = async (app) => {
     try {
       await client.query('BEGIN');
       const found = await client.query<{phone_e164:string}>(
-        `SELECT c.phone_e164 FROM conversations v JOIN contacts c ON c.id=v.contact_id
-         WHERE v.id=$1 AND v.mode='human' AND v.assigned_to=$2 FOR UPDATE OF v`, [id, actor.id]
+        `SELECT COALESCE(c.phone_e164,c.whatsapp_user_id) AS phone_e164 FROM conversations v JOIN contacts c ON c.id=v.contact_id
+         WHERE v.id=$1 AND v.status='open' AND v.mode='human' AND v.assigned_to=$2 FOR UPDATE OF v`, [id, actor.id]
       );
       if (!found.rowCount) throw new ApiError(409, 'Primero debes tomar la conversación');
       const messageId = randomUUID();
       await client.query(
-        "INSERT INTO messages (id,conversation_id,direction,body,delivery_status) VALUES ($1,$2,'outbound',$3,'queued')",
-        [messageId, id, body]
+        "INSERT INTO messages (id,conversation_id,direction,body,delivery_status,consumer_version,metadata) VALUES ($1,$2,'outbound',$3,'queued',2,$4)",
+        [messageId, id, body,JSON.stringify({staffId:actor.id})]
       );
       await client.query(
-        "INSERT INTO integration_outbox (kind,dedupe_key,payload) VALUES ('whatsapp.text',$1,$2)",
-        [`staff-reply:${messageId}`, JSON.stringify({ to: found.rows[0]!.phone_e164, body, messageId })]
+        "INSERT INTO integration_outbox (kind,dedupe_key,payload,consumer_version,priority) VALUES ('whatsapp.text',$1,$2,2,10)",
+        [`staff-reply:${messageId}`, JSON.stringify({ to: found.rows[0]!.phone_e164, text:body, messageId, conversationId:id, staffId:actor.id })]
       );
       await client.query('UPDATE conversations SET updated_at=now() WHERE id=$1', [id]);
       await client.query('COMMIT');

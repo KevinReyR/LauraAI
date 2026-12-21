@@ -46,6 +46,17 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
       if(!target.rowCount)return {authorized:false,reason:'STALE_RECIPIENT'};
     }
     if(!conversation.rowCount) return {authorized:false,reason:'NO_RECIPIENT'};
+    // Only a recorded staff reply can bypass the pause on automated messages.
+    if(kind==='whatsapp.text'&&payload.staffId){
+      const queued=await db.query(`SELECT 1 FROM messages m JOIN conversations v ON v.id=m.conversation_id
+        JOIN contacts c ON c.id=v.contact_id JOIN staff_users u ON u.id=$3
+        WHERE m.id=$1 AND m.conversation_id=$2 AND m.direction='outbound' AND m.consumer_version=2
+          AND m.delivery_status='queued' AND m.metadata->>'staffId'=u.id::text
+          AND u.active AND u.role IN ('administracion','recepcion') AND m.body=$4
+          AND COALESCE(c.phone_e164,c.whatsapp_user_id)=$5`,
+        [payload.messageId,payload.conversationId,payload.staffId,payload.text,recipient]);
+      return queued.rowCount?{authorized:true}:{authorized:false,reason:'STALE_STAFF_REPLY'};
+    }
     if(conversation.rows[0]!.mode==='human'&&payload.handoff!==true)
       return {authorized:false,reason:'HUMAN_PAUSE'};
     if(kind==='whatsapp.result.notice'||kind==='whatsapp.document'){
@@ -583,7 +594,13 @@ export const v2Routes: FastifyPluginAsync = async (app) => {
         } else if (!body.success) await client.query(`UPDATE appointments SET sync_state='failed'
           WHERE id=$1`,[appointmentId]);
       }
-      if (body.success && kind.startsWith('whatsapp.') && body.obsolete!==true) {
+      if(kind==='whatsapp.text'&&payload.staffId){
+        const sent=body.success&&body.obsolete!==true;
+        await client.query(`UPDATE messages SET delivery_status=$2,external_id=$3
+          WHERE id=$1 AND conversation_id=$4 AND direction='outbound' AND delivery_status='queued'
+          AND metadata->>'staffId'=$5`,[payload.messageId,sent?'sent':'failed',sent?externalId:null,
+          payload.conversationId,payload.staffId]);
+      }else if (body.success && kind.startsWith('whatsapp.') && body.obsolete!==true) {
         const to=typeof payload.to==='string'?payload.to:null;
         if (to) {
           const conversation=await client.query<{id:string}>(`SELECT v.id FROM conversations v
