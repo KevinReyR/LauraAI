@@ -14,6 +14,8 @@ export default function Coverage({api,admin}:{api:Api;admin:boolean}){
  const ref=useRef<HTMLDivElement>(null),map=useRef<L.Map|null>(null);
  const [data,set]=useState<Data>(),[plan,change]=useState<Plan>({rates:[],zones:[]}),[rate,pick]=useState(''),[selected,select]=useState('');
  const [message,say]=useState(''),[query,type]=useState(''),[pt,mark]=useState<number[]>(),[result,show]=useState<{current:Hit;draft:Hit}>(),[services,list]=useState<{id:string;name:string;price_cop:string;active:boolean}[]>([]),[sum,total]=useState(0);
+ const sequence=useRef(0),[busy,setBusy]=useState(false),[notice,notify]=useState('');
+ const onPoint=useRef<(point:number[])=>void>(()=>{});
  const zone=plan.zones.find(z=>z.id===selected);
  function restore(p:Plan){change(p);pick(p.rates[0]?.id||'');select('');show(undefined)}
  async function load(){const d=await api.get<Data>('/coverage');set(d);restore(d.history[0]?.content||d.current||{zones:[],rates:[]})}
@@ -29,7 +31,7 @@ export default function Coverage({api,admin}:{api:Api;admin:boolean}){
  }
  }).catch(()=>{});
  m.pm.setLang('es');
- m.on('click',e=>{if(!m.pm.globalDrawModeEnabled()&&!m.pm.globalEditModeEnabled()){mark([e.latlng.lng,e.latlng.lat]);type('');show(undefined)}});
+ m.on('click',e=>{if(!m.pm.globalDrawModeEnabled()&&!m.pm.globalEditModeEnabled()){onPoint.current([e.latlng.lng,e.latlng.lat])}});
  return ()=>{m.remove()};
  },[api]);
  useEffect(()=>{
@@ -47,13 +49,30 @@ export default function Coverage({api,admin}:{api:Api;admin:boolean}){
  }
  return ()=>{m.off('pm:create',add);group.eachLayer(l=>(l as L.Polygon).pm?.disable());group.remove()};
  },[plan,rate,selected,message,admin]);
- useEffect(()=>{show(undefined)},[plan]);
+ useEffect(()=>{sequence.current++;setBusy(false);notify('');show(undefined)},[plan]);
  useEffect(()=>{if(!pt)return;const m=map.current!,pos=L.latLng(pt[1]!,pt[0]!);const pin=L.circleMarker(pos,{radius:8,color:'white',fillColor:'#142d55',fillOpacity:1,pmIgnore:true}).addTo(m);m.panTo(pos);return ()=>{pin.remove()}},[pt]);
- async function simulate(){
- const a=await api.post<{point:number[];current:Hit}>('/coverage/resolve',query?{address:query}:{point:pt});
- if(!a.point)throw Error('Ubicación imprecisa. Marca el punto en el mapa.');
- mark(a.point);const b=admin?await api.post<{draft:Hit}>('/coverage/preview',{plan,point:a.point}):null;
- show({current:a.current,draft:b?.draft||null});say('');
+ onPoint.current=point=>{type('');mark(point);void simulate(point)};
+ async function simulate(clicked?:number[]){
+   const id=++sequence.current;
+   show(undefined);notify('');setBusy(true);
+   try{
+     const text=clicked?'':query.trim();
+     const pair=text.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+     const point=clicked??(pair?[Number(pair[2]),Number(pair[1])]:text?undefined:pt);
+     if(!point&&!text)throw Error('Marca un punto en el mapa o pega las coordenadas.');
+     if(!point&&!data?.configured)throw Error('La búsqueda por dirección no está habilitada. Marca el domicilio en el mapa o pega su latitud y longitud.');
+     const a=await api.post<{point:number[]|null;current:Hit}>('/coverage/resolve',point?{point}:{address:text});
+     if(id!==sequence.current)return;
+     if(!a.point)throw Error('No pudimos ubicar el domicilio con precisión. Marca el punto en el mapa.');
+     mark(a.point);show({current:a.current,draft:null});
+     if(admin){
+       try{
+         const b=await api.post<{draft:Hit}>('/coverage/preview',{plan,point:a.point});
+         if(id===sequence.current)show({current:a.current,draft:b.draft});
+       }catch(e){if(id===sequence.current)notify('No se pudo evaluar el borrador. '+(e as Error).message)}
+     }
+   }catch(e){if(id===sequence.current)notify((e as Error).message)}
+   finally{if(id===sequence.current)setBusy(false)}
  }
  async function save(publish:boolean){
  if(publish&&!window.confirm('¿Publicar estas tarifas para nuevas cotizaciones y reemplazar la cobertura anterior?'))return;
@@ -69,12 +88,18 @@ export default function Coverage({api,admin}:{api:Api;admin:boolean}){
  <div ref={ref} style={{height:'55vh',minHeight:350,borderRadius:16,zIndex:0}}/>
  <p>Haz clic en el mapa para simular una ubicación. Selecciona una zona para ajustar su contorno.</p>
  <h3>Simulador de domicilio</h3>
- <div className="form-grid"><label>Dirección y municipio<input value={query} onChange={e=>{type(e.target.value);show(undefined)}} placeholder="Carrera, número y municipio"/></label>
- <button className="secondary" onClick={()=>simulate().catch(e=>say(e.message))}>Calcular tarifa</button></div>
- {data&&!data.configured&&<small>La búsqueda por dirección requiere configurar Geoapify. Puedes marcar un punto.</small>}
- {pt&&<p>{pt[1]?.toFixed(6)}, {pt[0]?.toFixed(6)}</p>}
+ <form className="form-grid" onSubmit={e=>{e.preventDefault();void simulate()}}>
+ <label>{data?.configured?'Dirección y municipio o coordenadas':'Coordenadas del domicilio'}
+ <input value={query} onChange={e=>{sequence.current++;setBusy(false);notify('');type(e.target.value);mark(undefined);show(undefined)}} placeholder={data?.configured?'Carrera, número y municipio':'Latitud, longitud'}/></label>
+ <button className="primary" disabled={busy}>{busy?'Calculando…':'Calcular tarifa'}</button></form>
+ {data&&!data.configured&&<small>La búsqueda por dirección requiere Geoapify. Haz clic en el mapa o pega coordenadas de Google Maps.</small>}
+ {pt&&<p>Punto seleccionado · {pt[1]?.toFixed(6)}, {pt[0]?.toFixed(6)}</p>}
+ <div aria-live="polite" style={{marginBlock:12,padding:14,borderRadius:10,background:notice?'#fff5e5':'#edf8f6'}}>
+ {notice&&<strong role="alert">{notice}</strong>}
+ {busy?'Calculando tarifa…':!result&&!notice?'Selecciona una ubicación para consultar la cobertura.':null}
+ {result&&Object.entries(result).map(([k,h])=>k==='draft'&&(!admin||busy||notice)?null:<p key={k}><strong>{k==='draft'?'Borrador':'Publicado'} · </strong>{h?h.name+' · '+h.rate.name+' · Traslado '+money(h.rate.price)+' · Exámenes '+money(sum)+' · Total '+money(h.rate.price+sum):k==='current'&&!data?.current?'Sin mapa publicado':'Fuera de cobertura'}</p>)}
+ </div>
  <label>Exámenes para simular<select multiple onChange={e=>total([...e.target.selectedOptions].reduce((s,o)=>s+Number(o.value),0))}>{services.map(s=><option key={s.id} value={s.price_cop}>{s.name} · {money(Number(s.price_cop))}</option>)}</select></label>
- {result&&Object.entries(result).map(([k,h])=>k==='draft'&&!admin?null:<p key={k}><strong>{k==='draft'?'Borrador':'Publicado'} · </strong>{h?h.name+' · '+h.rate.name+' · Traslado '+money(h.rate.price)+' · Total '+money(h.rate.price+sum):k==='current'&&!data?.current?'Sin mapa publicado':'Fuera de cobertura'}</p>)}
  </div>
  <div className="stack gap-md" style={{flex:'1 1 270px'}}><h3>Tarifas por color · COP</h3>
  {plan.rates.map(t=><div key={t.id} style={{display:'grid',gridTemplateColumns:'44px 1fr 1fr',gap:5,outline:t.id===rate?'2px solid #18ac93':'none',borderRadius:8}} onClick={()=>pick(t.id)}>
