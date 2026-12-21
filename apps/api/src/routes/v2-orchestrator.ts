@@ -1,4 +1,5 @@
 import {requestConsent} from '../consent.js';
+import {checkAddress,streetInput} from './address-check.js';
 import {live,locate,match} from './maps.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { randomInt } from 'node:crypto';
@@ -253,7 +254,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         (affirmative(current.body)||/^(si,? por favor|claro|por favor|dale)[.!]?$/.test(input));
       const resultReply=explicitResultReply||(!confirmMove&&!acceptedHandoff&&(/^(si|enviar)$/.test(input)&&
         !['confirm_booking','collect_name','collect_address','select_time',
-          'cancel_confirmation','reschedule_date','reschedule_offer'].includes(state.conversation_stage)));
+          'cancel_confirmation','reschedule_date','reschedule_offer','geo_confirm','geo_retry'].includes(state.conversation_stage)));
       const readyNotice=resultReply&&process.env.SAINSA_V2_RESULTS_ENABLED==='true'&&
         process.env.SAINSA_RESULT_TEMPLATE?await client.query(`SELECT 1 FROM result_notices
           WHERE contact_id=$1 AND consumer_version=2 AND state='notified'
@@ -301,8 +302,25 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         intents=[state.current_intent as Intent];
       const geo=/domicilio|en mi casa|a mi casa/.test(input)||state.selected_modality==='domicilio'||intents.includes('home_booking')?await live(client):null;
       const pin=current.metadata.point as number[]|undefined;
-      const addressInput=!!pin||(/\d/.test(current.body)&&/[,#]|\b(calle|carrera|cra|cl|avenida|diagonal|transversal)\b/i.test(current.body));
+      const addressInput=!!pin||!!streetInput(current.body)||(/\d/.test(current.body)&&/[,#]|\b(calle|carrera|cra|cl|avenida|diagonal|transversal)\b/i.test(current.body));
       if(geo&&state.selected_modality==='domicilio'&&addressInput&&!intents.some(i=>['emergency','human_handoff','appointment_cancel'].includes(i))) intents=['home_booking'];
+      const geoAction=String(current.metadata.interactiveId??'');
+      const awaitingGeo=!!geo&&state.selected_modality==='domicilio'&&
+        ['geo_confirm','geo_retry','coverage_zone'].includes(state.conversation_stage);
+      const staleGeoAction=geoAction.startsWith('geo:')&&(
+        state.conversation_stage!=='geo_confirm'||!state.pending_confirmation?.addressId||
+        geoAction.split(':')[2]!==state.pending_confirmation.addressId);
+      if(staleGeoAction){
+        await client.query("UPDATE messages SET processing_status='processed',processed_at=now(),processing_token=NULL,processing_locked_until=NULL WHERE id=$1",[id]);
+        await client.query('COMMIT');
+        return {status:'STALE_ADDRESS',queued:false};
+      }
+      const geoReply=awaitingGeo&&!explicitBooking&&!['emergency','human_handoff','appointment_cancel','appointment_reschedule'].includes(direct[0]!)&&
+        (geoAction.startsWith('geo:')||addressInput||affirmative(current.body)||
+          /^(no|corregir direccion|enviar ubicacion)$/.test(compact(input))||
+          /\b(no puedo|no se como|no tengo gps|no tengo ubicacion)\b/.test(input));
+      if(geoReply)intents=[/\b(no puedo|no se como|no tengo gps|no tengo ubicacion)\b/.test(input)
+        ?'human_handoff':'home_booking'];
       // Slot navigation is a reply to the active booking, even if the model guessed a query.
       const moreSlots=/^(?:(?:quiero|puedo|me puedes mostrar|hay) )?(?:ver )?(?:mas|otros|otras) (?:horarios|opciones|cupos|horas)(?: por favor)?$/.test(compact(input));
       const period=timePeriod(input);
@@ -348,7 +366,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       else if (/\bsede|presencial\b/.test(input)) selectedModality='sede';
       if(selectedModality!==state.selected_modality){selectedCoverageZoneId=null;
         selectedAddress=null;pendingConfirmation=null;}
-      if (!slotReply&&intents.some(intent=>['exam_search','onsite_booking','home_booking'].includes(intent))) {
+      if (!slotReply&&!geoReply&&!(geo&&addressInput&&state.selected_modality==='domicilio'&&!explicitBooking)&&intents.some(intent=>['exam_search','onsite_booking','home_booking'].includes(intent))) {
         const matchedService=await client.query<{id:string;name:string}>(
           `SELECT DISTINCT s.id,s.name FROM services s
            LEFT JOIN v2_exam_synonyms y ON y.exam_id=s.id
@@ -466,6 +484,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
           [`v2-handoff-message:${id}`,JSON.stringify({conversationId:current.conversation_id,
             reason:/\b(interpreta|interpretar|diagnostico|medicamento)\b/.test(input)
               ?'clinical_special':'requested'})]);
+        if(awaitingGeo)pendingConfirmation=null;
         response='Te comunicamos con nuestro equipo de Recepción. Te responderán por este mismo chat.';
       } else if (moving&&!code&&/^(no|no gracias|mejor no|dejala asi)$/.test(compact(current.body))) {
         await client.query(`UPDATE appointment_offers SET expires_at=now() WHERE conversation_id=$1
@@ -630,20 +649,43 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         const savedDate=state.requested_date instanceof Date
           ?state.requested_date.toISOString().slice(0,10):state.requested_date;
         const newDate=Boolean(dateFromMessage(current.body)&&dateFromMessage(current.body)!==savedDate);
-        if(newDate){pendingConfirmation=null;if(!geo)selectedAddress=null;}
+        if(newDate&&!(geo&&addressInput)){pendingConfirmation=null;if(!geo)selectedAddress=null;}
         if(kind==='domicilio'&&geo){
-          if(!geo.zones.some(z=>z.zoneId===selectedCoverageZoneId)){selectedCoverageZoneId=null;selectedAddress=null;pendingConfirmation=null}
-          if(addressInput||(!selectedCoverageZoneId&&['coverage_zone','geo_retry'].includes(state.conversation_stage))){
-            pendingConfirmation=null;selectedAddress=null;selectedCoverageZoneId=null;
-            const coords=await locate(current.body,pin);
-            const hit=coords&&match(geo,coords);
-            if(hit){
-              selectedCoverageZoneId=hit.zoneId!;
-              selectedAddress=pin?'Ubicación: '+coords![1]+', '+coords![0]:current.body.trim();
-            }else if(!coords&&state.conversation_stage==='geo_retry')throw new ApiError(409,'No pude ubicar con precisión la dirección');
-            else{
-              stage=coords?'coverage_zone':'geo_retry';
-              response=coords?'La ubicación está fuera de cobertura. ¿Prefieres atención en sede o hablar con Recepción?':'¿Puedes corregir la dirección y municipio o compartir tu ubicación de WhatsApp?';
+          if(selectedCoverageZoneId&&!geo.zones.some(z=>z.zoneId===selectedCoverageZoneId)){
+            selectedCoverageZoneId=null;selectedAddress=null;pendingConfirmation=null;
+          }
+          if(addressInput||(!selectedCoverageZoneId&&awaitingGeo)){
+            const previous=selectedAddress;
+            const awaiting=state.conversation_stage==='geo_confirm'&&!!previous;
+            const confirm=awaiting&&!addressInput&&(geoAction==='geo:yes:'+state.pending_confirmation?.addressId||
+              (!geoAction&&affirmative(current.body)));
+            const original=confirm?previous!:current.body.trim();
+            const street=streetInput(original);
+            const gps='¿Puedes compartir la ubicación del domicilio por WhatsApp? Pulsa Adjuntar, elige Ubicación y marca el punto donde quieres recibir el servicio.';
+            pendingConfirmation=null;selectedCoverageZoneId=null;quoteId=null;
+            await client.query("UPDATE appointment_offers SET expires_at=now() WHERE conversation_id=$1 AND consumer_version=2 AND redeemed_at IS NULL AND expires_at>now()",[current.conversation_id]);
+            if(!addressInput&&!confirm){
+              const wantsPin=geoAction.startsWith('geo:pin:')||compact(input)==='enviar ubicacion';
+              stage=wantsPin?'geo_retry':'coverage_zone';
+              response=wantsPin?gps:'¿Me escribes la dirección completa con el número del inmueble y el municipio?';
+            }else{
+              if(!pin)selectedAddress=original.slice(0,300);
+              const check=pin||confirm||!street?null:await checkAddress(street);
+              if(check?.kind==='confirm'){
+                stage='geo_confirm';pendingConfirmation={addressId:id};
+                response='Google Maps encontró esta dirección aproximada:\n'+check.label+'\n¿Es correcta para tu domicilio?';
+                replyButtons=[{id:'geo:yes:'+id,title:'Sí, es correcta'},{id:'geo:edit:'+id,title:'Corregir dirección'},{id:'geo:pin:'+id,title:'Enviar ubicación'}];
+              }else{
+                const coords=pin?await locate('',pin):street&&check?.kind!=='incomplete'?await locate(street):null;
+                const hit=coords&&match(geo,coords);
+                if(hit){
+                  selectedCoverageZoneId=hit.zoneId!;
+                  if(pin)selectedAddress=((previous&&!previous.includes('Ubicación:')&&!state.selected_coverage_zone_id?previous.slice(0,235)+' · ':'')+'Ubicación: '+coords![1]+', '+coords![0]);
+                }else{
+                  stage=coords?'coverage_zone':'geo_retry';
+                  response=coords?'La ubicación está fuera de cobertura. ¿Prefieres atención en sede o hablar con Recepción?':gps;
+                }
+              }
             }
           }
         }else if(kind==='domicilio'&&!selectedCoverageZoneId){

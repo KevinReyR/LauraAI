@@ -1,5 +1,6 @@
 import type {FastifyPluginAsync} from 'fastify';
 import {polygon,booleanPointInPolygon,intersect,featureCollection,kinks,area} from '@turf/turf';
+import {streetInput,checkAddress} from './address-check.js';
 import {db,redis} from '../db.js';
 import {ApiError,requireStaff,sha256} from '../security.js';
 import type {PoolClient} from 'pg';
@@ -33,17 +34,26 @@ export async function live(c:Pick<PoolClient,'query'>=db):Promise<Plan|null>{
 export async function locate(address:string,point?:number[]):Promise<number[]|null>{
  if(point)return Array.isArray(point)&&point.length===2&&point.every(Number.isFinite)&&Math.abs(point[0]!)<=180&&Math.abs(point[1]!)<=90?point:null;
  if(!process.env.GEOAPIFY_KEY||!address.trim())return null;
- const key='geo:'+sha256(address.toLowerCase().trim());
+ const search=streetInput(address)??address.trim();
+ const key='geo2:'+sha256(search.toLowerCase());
  try{
  const cached=redis.status==='ready'?await redis.get(key):null;
  if(cached)return JSON.parse(cached);
- const params=new URLSearchParams({text:address,filter:'countrycode:co',limit:'3',format:'json',apiKey:process.env.GEOAPIFY_KEY});
+ const params=new URLSearchParams({text:search,filter:'countrycode:co',limit:'3',format:'json',apiKey:process.env.GEOAPIFY_KEY});
  const res=await fetch('https://api.geoapify.com/v1/geocode/search?'+params,{signal:AbortSignal.timeout(5000)});
  if(!res.ok)return null;
- const {results}=await res.json() as {results:Array<{lon:number;lat:number;result_type:string;rank:{confidence:number}}>};
+ const {results}=await res.json() as {results:Array<{lon:number;lat:number;result_type:string;city?:string;housenumber?:string;rank:{confidence:number}}>};
  const a=results.filter(x=>x.result_type==='building'&&x.rank.confidence>=0.85);
  if(a.length!==1)return null;
+ const parsed=streetInput(address);
+ if(parsed){
+   const simplify=(v:string)=>v.normalize('NFD').replace(/\p{M}|\s/gu,'').toLowerCase();
+   const number=parsed.match(/(\d+[a-z]?\s*[-–]\s*\d+),/i)?.[1];
+   if(!number||simplify(a[0]!.city??'')!==simplify(parsed.split(', ')[1]!)||
+     simplify(a[0]!.housenumber??'')!==simplify(number.replace('–','-')))return null;
+ }
  const pt=[a[0]!.lon,a[0]!.lat];
+ if(!pt.every(Number.isFinite)||Math.abs(pt[0]!)>180||Math.abs(pt[1]!)>90)return null;
  if(redis.status==='ready')await redis.setex(key,3600,JSON.stringify(pt));
  return pt;
  }catch{return null}
@@ -53,13 +63,19 @@ export const mapRoutes:FastifyPluginAsync=async app=>{
  const actor=await requireStaff(req,['administracion','recepcion','auxiliar']);
  const admin=actor.role==='administracion';
  const history=admin?(await db.query('SELECT revision,content,published,created_at FROM coverage_maps ORDER BY revision DESC LIMIT 30')).rows:[];
- return {history,current:await live(),configured:Boolean(process.env.GEOAPIFY_KEY)};
+ return {history,current:await live(),configured:Boolean(process.env.GEOAPIFY_KEY),canCheck:Boolean(process.env.GOOGLE_GEOCODING_KEY)};
+ });
+ app.post('/coverage/check-address',async req=>{
+   await requireStaff(req,['administracion','recepcion']);
+   const address=(req.body as {address?:unknown})?.address;
+   if(typeof address!=='string'||address.length>300)throw new ApiError(400,'Revisa la dirección');
+   return checkAddress(address);
  });
  app.post('/coverage/resolve',async req=>{
  await requireStaff(req,['administracion','recepcion','auxiliar']);
  const {address,point}=req.body as {address:string;point?:number[]};
  const pt=await locate(address||'',point),p=await live();
- return {point:pt,current:p&&pt?match(p,pt):null};
+ return {point:pt,current:p&&pt?match(p,pt):null,source:point?'Punto manual':'Geoapify',precision:point?'Seleccionado':'Inmueble'};
  });
  app.post('/coverage/preview',async req=>{
  await requireStaff(req,['administracion']);

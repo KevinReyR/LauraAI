@@ -1140,6 +1140,61 @@ try {
   const sim=await app.inject({method:'POST',url:'/api/coverage/resolve',headers:{authorization:'Bearer '+adminSession},payload:{point:[-73.5,7.5]}});
   assert.equal(sim.json().current.rate.price,12000);
   assert.equal((await publish(plan.zones)).statusCode,409);
+  const savedFetch=globalThis.fetch;
+  const envBackup={...process.env};
+  process.env.GOOGLE_GEOCODING_KEY='mock';
+  process.env.GEOAPIFY_KEY='mock';
+  try{
+    let mode='estimate';
+    const urls:URL[]=[];
+    globalThis.fetch=async resource=>{
+      const url=new URL(String(resource));urls.push(url);
+      if(url.hostname==='maps.googleapis.com'){
+        if(mode==='failed')throw Error('timeout');
+        return Response.json({status:'OK',results:[{types:[mode==='street'?'route':'street_address'],
+          formatted_address:'Calle 8 #9-12, Girón',geometry:{location:{lat:7.5,lng:-72.5},
+            location_type:mode==='exact'?'ROOFTOP':'RANGE_INTERPOLATED'},
+          address_components:[{types:['street_number'],long_name:'9-12'},{types:['locality'],long_name:'Girón'}]}]});
+      }
+      return Response.json({results:[{result_type:'building',rank:{confidence:1},city:'Girón',housenumber:'9-12',lat:7.5,lon:-73.5}]});
+    };
+    const mobile='+573250001235';
+    const sendGeo=(msg:string,key?:string)=>processForPhone(mobile,msg,{},null,key);
+    await sendGeo('¿Cuánto cuesta el Hemograma a domicilio?');
+    const promptGeo=await sendGeo('Calle 8 #9-12, Girón');
+    assert.match(promptGeo.response,/aproximada/i);
+    const options=await slotButtons(promptGeo.message.messageId);
+    assert.equal(options.length,3);
+    assert.equal(urls.length,1);
+    const accepted=await sendGeo(options[0]!.title,options[0]!.id);
+    assert.match(accepted.response,/12\.000/,accepted.response);
+    assert.equal(urls[1]?.hostname,'api.geoapify.com');
+    const repeated=await sendGeo(options[0]!.title,options[0]!.id);
+    assert.equal(repeated.response,undefined);
+    const corrected=await sendGeo('Calle 8 #9-13, Girón');
+    const editButton=(await slotButtons(corrected.message.messageId))[1]!;
+    assert.match((await sendGeo(editButton.title,editButton.id)).response,/dirección completa/);
+    mode='street';
+    const retry=await sendGeo('Calle 8 #9-14, Girón');
+    assert.match(retry.response,/ubicación del domicilio/i);
+    const route=await sendGeo('No puedo compartir mi ubicación');
+    assert.match(route.response,/Recepción/);
+    const contextGeo=(await db.query('SELECT selected_services,selected_address,mode FROM conversation_state JOIN conversations ON conversations.id=conversation_id WHERE conversation_id=$1',[route.message.conversationId])).rows[0];
+    assert.equal(contextGeo.mode,'human');assert.ok(contextGeo.selected_services.includes(service));
+    assert.match(contextGeo.selected_address,/9-14/);
+    for(const variant of ['failed','exact']){
+      mode=variant;
+      const num=mode==='failed'?'+573250001236':'+573250001237';
+      await processForPhone(num,'¿Cuánto cuesta el Hemograma a domicilio?',{},null);
+      const quote=await processForPhone(num,'Calle 8 #9-12, Girón',{},null);
+      assert.match(quote.response,/12\.000/);
+    }
+  }finally{
+    globalThis.fetch=savedFetch;
+    for(const key of ['GOOGLE_GEOCODING_KEY','GEOAPIFY_KEY']){
+      if(envBackup[key]===undefined)delete process.env[key];else process.env[key]=envBackup[key];
+    }
+  }
   const geoPhone='+573250001234';
   const geoStart=await processForPhone(geoPhone,'¿Cuánto cuesta el Hemograma a domicilio?',{},null);
   assert.match(geoStart.response,/dirección/i);
