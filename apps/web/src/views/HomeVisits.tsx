@@ -114,11 +114,11 @@ export default function HomeVisits({api,role,contacts,services}:{api:Api;role:Ro
           key={`${slot.rule_id}|${slot.starts_at}`}
           value={`${slot.rule_id}|${slot.starts_at}`}>
           {formatDate(slot.starts_at)} · {slot.capacity-slot.used} cupo(s)</option>)}</select></label></div>
-      <div className="form-grid">{!zones.some(z=>z.municipality.startsWith("Mapa "))&&<label>Zona de cobertura<select value={zoneId}
+      <div className="form-grid"><label>Zona de cobertura<select value={zoneId}
         onChange={e=>{setZoneId(e.target.value);setPrepared(null);}} required>
         <option value="">Selecciona</option>{zones.map(zone=><option key={zone.id}
-          value={zone.id}>{zone.municipality} · {zone.neighborhood}</option>)}</select></label>}
-      <label>Dirección y municipio<input value={address} onChange={e=>{setAddress(e.target.value);
+          value={zone.id}>{zone.municipality} · {zone.neighborhood.split(' · ')[0]}</option>)}</select></label>
+      <label>Dirección y municipio<input value={address} onChange={e=>{setAddress(e.target.value);setZoneId('');
         setPrepared(null);}} maxLength={300} required /></label></div>
       {patients.map((patient,index)=><div className="form-grid" key={index}>
         <label>Paciente {index+1}<select value={patient.contactId}

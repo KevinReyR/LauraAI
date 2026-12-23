@@ -11,7 +11,7 @@ export type Rule = {
 };
 type Booking = {
   contactId: string; serviceId?: string|null; ruleId: string; startsAt: string;
-  address?: string|null; notes?: string|null; durationMinutes?: number;
+  coverageZoneId?:string|null; address?: string|null; notes?: string|null; durationMinutes?: number;
 };
 export type AvailabilityQuery = {kind?:string;date?:string;locationId?:string;serviceId?:string;
   durationMinutes?:number};
@@ -143,7 +143,7 @@ export async function bookAppointment(input: Booking, actorId: string|null, tran
     );
     const id = inserted.rows[0]!.id;
     if(rule.kind==='domicilio'&&actorId){
-      const hit=await resolveZone(input.address!,client);
+      const hit=await resolveZone(input.address!,client,input.coverageZoneId);
       if(hit)await client.query('UPDATE appointments SET v2_coverage_zone_id=$2,travel_cents=$3 WHERE id=$1',[id,hit.zoneId,hit.rate.price*100]);
     }
     await queueCalendar(client, id, 'upsert', consumerVersion);

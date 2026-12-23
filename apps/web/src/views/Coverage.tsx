@@ -25,13 +25,6 @@ export default function Coverage({api,admin}:{api:Api;admin:boolean}){
  load().catch(e=>say(e.message));api.get<{items:typeof services}>('/services').then(d=>list(d.items.filter(x=>x.active))).catch(()=>{});
  const m=map.current=L.map(ref.current!).setView([7.12,-73.12],12);
  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',maxZoom:19}).addTo(m);
- api.get<{items:{address:string;active:boolean;name:string}[]}>('/locations').then(async d=>{
- for(const site of d.items.filter(x=>x.active)){
- const a=await api.post<{point:number[]}>('/coverage/resolve',{address:site.address.split('.')[0]+', Bucaramanga'});
- if(a.point){const el=document.createElement('span');el.textContent=site.name;
- L.circleMarker([a.point[1]!,a.point[0]!],{color:'#152c55',pmIgnore:true}).addTo(m).bindTooltip(el,{permanent:true})}
- }
- }).catch(()=>{});
  m.pm.setLang('es');
  m.on('click',e=>{if(!m.pm.globalDrawModeEnabled()&&!m.pm.globalEditModeEnabled()){onPoint.current([e.latlng.lng,e.latlng.lat])}});
  return ()=>{m.remove()};
@@ -62,7 +55,7 @@ export default function Coverage({api,admin}:{api:Api;admin:boolean}){
      const pair=text.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
      const point=clicked??(pair?[Number(pair[2]),Number(pair[1])]:text?undefined:pt);
      if(!point&&!text)throw Error('Marca un punto en el mapa o pega las coordenadas.');
-     if(!point&&!data?.configured)throw Error('La búsqueda por dirección no está habilitada. Marca el domicilio en el mapa o pega su latitud y longitud.');
+     if(!point&&!data?.configured)throw Error('Usa el verificador de dirección o marca el domicilio manualmente en el mapa.');
      const a=await api.post<{point:number[]|null;current:Hit;source:string;precision:string}>('/coverage/resolve',point?{point}:{address:text});
      if(id!==sequence.current)return;
      if(!a.point)throw Error('No pudimos ubicar el domicilio con precisión. Marca el punto en el mapa.');
@@ -97,7 +90,7 @@ export default function Coverage({api,admin}:{api:Api;admin:boolean}){
  <label>{data?.configured?'Dirección y municipio o coordenadas':'Coordenadas del domicilio'}
  <input value={query} onChange={e=>{sequence.current++;setBusy(false);notify('');type(e.target.value);mark(undefined);show(undefined)}} placeholder={data?.configured?'Carrera, número y municipio':'Latitud, longitud'}/></label>
  <button className="primary" disabled={busy}>{busy?'Calculando…':'Calcular tarifa'}</button></form>
- {data&&!data.configured&&<small>La búsqueda por dirección requiere Geoapify. Haz clic en el mapa o pega coordenadas del domicilio.</small>}
+ {data&&!data.configured&&<small>Para simular la tarifa, marca un punto en el mapa. La verificación de dirección es independiente.</small>}
  {pt&&<p>{result?source:"Punto seleccionado"} · {pt[1]?.toFixed(6)}, {pt[0]?.toFixed(6)}</p>}
  <div aria-live="polite" style={{marginBlock:12,padding:14,borderRadius:10,background:notice?'#fff5e5':'#edf8f6'}}>
  {notice&&<strong role="alert">{notice}</strong>}

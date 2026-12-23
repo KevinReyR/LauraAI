@@ -1,6 +1,6 @@
 import {requestConsent} from '../consent.js';
 import {checkAddress,streetInput} from './address-check.js';
-import {live,locate,match} from './maps.js';
+import {live,validPoint,match} from './maps.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { randomInt } from 'node:crypto';
 import type {PoolClient} from 'pg';
@@ -127,7 +127,7 @@ const affirmative=(value:string)=>/^(si|si confirmo|confirmo|correcto|asi es)$/.
   normalized(value).replace(/[,.!]/g,'').trim());
 type BookingItem={id:string;name:string;price_cents:string;duration_minutes:number;
   is_test:boolean;home_eligible:boolean|null};
-async function bookingFacts(client:PoolClient,ids:string[],kind:'sede'|'domicilio',zoneId:string|null){
+export async function bookingFacts(client:PoolClient,ids:string[],kind:'sede'|'domicilio',zoneId:string|null){
   const rows=await client.query<BookingItem>(`SELECT s.id,s.name,(s.price_cop*100)::bigint::text AS price_cents,
     s.duration_minutes,s.is_test,e.home_eligible FROM services s
     LEFT JOIN v2_exams e ON e.service_id=s.id
@@ -146,6 +146,30 @@ async function bookingFacts(client:PoolClient,ids:string[],kind:'sede'|'domicili
   const travelFee=kind==='domicilio'?Number(fee!.rows[0]!.fee_cents):0;
   if(!Number.isSafeInteger(servicesTotal+travelFee)) throw new ApiError(500,'Importe fuera de rango');
   return {items:rows.rows,duration,servicesTotal,travelFee,total:servicesTotal+travelFee};
+}
+
+export function quoteSummary(facts:Awaited<ReturnType<typeof bookingFacts>>,key:string){
+  return {text:['¡Tenemos cobertura! Estos son los valores de tu cita a domicilio:',
+    ...facts.items.map(item=>'• '+item.name+' · '+money(Number(item.price_cents))),
+    'Subtotal: '+money(facts.servicesTotal),'Desplazamiento: '+money(facts.travelFee),
+    'Total: '+money(facts.total),'¿Te gustaría elegir la fecha?'].join('\n'),
+    buttons:[{id:'visit:book:'+key,title:'Agendar cita'},{id:'visit:edit:'+key,title:'Modificar exámenes'},
+      {id:'visit:staff:'+key,title:'Hablar con asesor'}]};
+}
+
+async function nextDays(ids:string[],duration:number,key:string){
+  const today=bogotaDate(new Date());
+  const buttons:Array<{id:string;title:string}>=[];
+  for(let i=0;i<31&&buttons.length<2;i++){
+    const day=new Date(today+'T12:00:00Z');
+    day.setUTCDate(day.getUTCDate()+i);
+    const date=bogotaDate(day);
+    const slots=await findAvailability({date,kind:'domicilio',serviceId:ids.length===1?ids[0]:undefined,durationMinutes:duration});
+    if(slots.items.length)buttons.push({id:'visit:'+date+':'+key,title:i===0?'Hoy':i===1?'Mañana':
+      day.toLocaleDateString('es-CO',{timeZone:'America/Bogota',weekday:'short',day:'numeric',month:'short'}).slice(0,20)});
+  }
+  buttons.push({id:'visit:other:'+key,title:'Otra fecha'});
+  return buttons;
 }
 
 type State = {current_intent:string|null;conversation_stage:string;appointment_id:string|null;
@@ -306,17 +330,25 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       if(geo&&state.selected_modality==='domicilio'&&addressInput&&!intents.some(i=>['emergency','human_handoff','appointment_cancel'].includes(i))) intents=['home_booking'];
       const geoAction=String(current.metadata.interactiveId??'');
       const awaitingGeo=!!geo&&state.selected_modality==='domicilio'&&
-        ['geo_confirm','geo_retry','coverage_zone'].includes(state.conversation_stage);
+        (['geo_confirm','geo_retry','coverage_zone'].includes(state.conversation_stage)||
+          (state.conversation_stage==='offer_booking'&&!state.selected_coverage_zone_id));
+      const visit=geoAction.startsWith('visit:')?geoAction.split(':')[1]:'';
+      const staleVisit=!!visit&&(!state.pending_confirmation?.visitKey||geoAction.split(':')[2]!==state.pending_confirmation?.visitKey||
+        (state.conversation_stage==='home_quote'&&!['book','edit','staff'].includes(visit))||
+        (state.conversation_stage==='outside_zone'&&!['site','staff'].includes(visit))||
+        (state.conversation_stage==='visit_day'&&!(state.pending_confirmation?.days as string[]|undefined)?.includes(visit))||
+        !['home_quote','outside_zone','visit_day'].includes(state.conversation_stage));
       const staleGeoAction=geoAction.startsWith('geo:')&&(
         state.conversation_stage!=='geo_confirm'||!state.pending_confirmation?.addressId||
         geoAction.split(':')[2]!==state.pending_confirmation.addressId);
-      if(staleGeoAction){
+      if(staleGeoAction||staleVisit){
         await client.query("UPDATE messages SET processing_status='processed',processed_at=now(),processing_token=NULL,processing_locked_until=NULL WHERE id=$1",[id]);
         await client.query('COMMIT');
         return {status:'STALE_ADDRESS',queued:false};
       }
       const geoReply=awaitingGeo&&!explicitBooking&&!['emergency','human_handoff','appointment_cancel','appointment_reschedule'].includes(direct[0]!)&&
         (geoAction.startsWith('geo:')||addressInput||affirmative(current.body)||
+          /\b(barrio|calle|carrera|avenida|bucaramanga|floridablanca|giron|piedecuesta)\b/.test(input)||
           /^(no|corregir direccion|enviar ubicacion)$/.test(compact(input))||
           /\b(no puedo|no se como|no tengo gps|no tengo ubicacion)\b/.test(input));
       if(geoReply)intents=[/\b(no puedo|no se como|no tengo gps|no tengo ubicacion)\b/.test(input)
@@ -334,6 +366,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         !/\b(mas|otros|agendar|reservar|cita|reprogramar|hoy|manana|cancelar|asesor|recepcion)\b/.test(input);
       if(homeHoursQuery)intents=['faq'];
       if(acceptedHandoff)intents=['human_handoff'];
+      if(visit)intents=[visit==='staff'?'human_handoff':visit==='site'?'onsite_booking':'home_booking'];
       let response='';
       let newBooking:string|undefined;
       let replyButtons:Array<{id:string;title:string}>=[];
@@ -366,7 +399,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
       else if (/\bsede|presencial\b/.test(input)) selectedModality='sede';
       if(selectedModality!==state.selected_modality){selectedCoverageZoneId=null;
         selectedAddress=null;pendingConfirmation=null;}
-      if (!slotReply&&!geoReply&&!(geo&&addressInput&&state.selected_modality==='domicilio'&&!explicitBooking)&&intents.some(intent=>['exam_search','onsite_booking','home_booking'].includes(intent))) {
+      if (!visit&&!slotReply&&!geoReply&&!(geo&&addressInput&&state.selected_modality==='domicilio'&&!explicitBooking)&&intents.some(intent=>['exam_search','onsite_booking','home_booking'].includes(intent))) {
         const matchedService=await client.query<{id:string;name:string}>(
           `SELECT DISTINCT s.id,s.name FROM services s
            LEFT JOIN v2_exam_synonyms y ON y.exam_id=s.id
@@ -644,48 +677,63 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         try {
         const kind=nextIntent==='home_booking'?'domicilio':'sede';
         selectedModality=kind;
+        if(visit==='site'){selectedCoverageZoneId=null;selectedAddress=null;quoteId=null;pendingConfirmation=null;}
+        if(visit==='edit'){stage='visit_edit';pendingConfirmation=null;response='¿Qué exámenes deseas agregar, quitar o cambiar?';}
+        if(visit==='other'){stage='booking_date';pendingConfirmation=null;response='¿Para qué fecha te gustaría la cita?';}
         requestedDate=(geo&&addressInput?null:dateFromMessage(current.body))??(state.requested_date instanceof Date
           ?state.requested_date.toISOString().slice(0,10):state.requested_date);
         const savedDate=state.requested_date instanceof Date
           ?state.requested_date.toISOString().slice(0,10):state.requested_date;
         const newDate=Boolean(dateFromMessage(current.body)&&dateFromMessage(current.body)!==savedDate);
         if(newDate&&!(geo&&addressInput)){pendingConfirmation=null;if(!geo)selectedAddress=null;}
+        if(visit&&/^\d{4}-/.test(visit)){requestedDate=visit;pendingConfirmation=null;}
         if(kind==='domicilio'&&geo){
           if(selectedCoverageZoneId&&!geo.zones.some(z=>z.zoneId===selectedCoverageZoneId)){
             selectedCoverageZoneId=null;selectedAddress=null;pendingConfirmation=null;
           }
-          if(addressInput||(!selectedCoverageZoneId&&awaitingGeo)){
+          if(addressInput||(!selectedCoverageZoneId&&awaitingGeo&&!visit)){
             const previous=selectedAddress;
             const awaiting=state.conversation_stage==='geo_confirm'&&!!previous;
             const confirm=awaiting&&!addressInput&&(geoAction==='geo:yes:'+state.pending_confirmation?.addressId||
               (!geoAction&&affirmative(current.body)));
             const original=confirm?previous!:current.body.trim();
             const street=streetInput(original);
-            const gps='¿Puedes compartir la ubicación del domicilio por WhatsApp? Pulsa Adjuntar, elige Ubicación y marca el punto donde quieres recibir el servicio.';
-            pendingConfirmation=null;selectedCoverageZoneId=null;quoteId=null;
+            const retry=state.conversation_stage==='geo_retry'||state.pending_confirmation?.retried===true;
+            pendingConfirmation=null;selectedCoverageZoneId=null;quoteId=null;requestedDate=null;
             await client.query("UPDATE appointment_offers SET expires_at=now() WHERE conversation_id=$1 AND consumer_version=2 AND redeemed_at IS NULL AND expires_at>now()",[current.conversation_id]);
-            if(!addressInput&&!confirm){
-              const wantsPin=geoAction.startsWith('geo:pin:')||compact(input)==='enviar ubicacion';
-              stage=wantsPin?'geo_retry':'coverage_zone';
-              response=wantsPin?gps:'¿Me escribes la dirección completa con el número del inmueble y el municipio?';
+            if(pin){
+              const coords=validPoint(pin);
+              const hit=coords&&match(geo,coords);
+              if(hit){selectedCoverageZoneId=hit.zoneId!;selectedAddress='Ubicación: '+coords![1]+', '+coords![0];}
+              else{stage='outside_zone';response='No encontramos cobertura para ese punto. ¿Prefieres agendar en sede o hablar con Recepción?';
+                pendingConfirmation={visitKey:id};replyButtons=[{id:'visit:site:'+id,title:'Agendar en sede'},{id:'visit:staff:'+id,title:'Hablar con asesor'}];}
             }else{
-              if(!pin)selectedAddress=original.slice(0,300);
-              const check=pin||confirm||!street?null:await checkAddress(street);
-              if(check?.kind==='confirm'){
-                stage='geo_confirm';pendingConfirmation={addressId:id};
+              if(!confirm&&(!awaiting||addressInput))selectedAddress=original.slice(0,300);
+              const check=confirm?{kind:'exact' as const}:street?await checkAddress(street):{kind:'incomplete' as const};
+              if(check.kind==='confirm'){
+                stage='geo_confirm';pendingConfirmation={addressId:id,retried:retry};
                 response='Google Maps encontró esta dirección aproximada:\n'+check.label+'\n¿Es correcta para tu domicilio?';
-                replyButtons=[{id:'geo:yes:'+id,title:'Sí, es correcta'},{id:'geo:edit:'+id,title:'Corregir dirección'},{id:'geo:pin:'+id,title:'Enviar ubicación'}];
+                replyButtons=[{id:'geo:yes:'+id,title:'Sí, es correcta'},{id:'geo:edit:'+id,title:'Corregir dirección'}];
+              }else if(check.kind==='incomplete'&&!retry){
+                stage='geo_retry';response='¿Podrías verificar la dirección y escribirla nuevamente con el número, barrio y municipio?';
               }else{
-                const coords=pin?await locate('',pin):street&&check?.kind!=='incomplete'?await locate(street):null;
-                const hit=coords&&match(geo,coords);
-                if(hit){
-                  selectedCoverageZoneId=hit.zoneId!;
-                  if(pin)selectedAddress=((previous&&!previous.includes('Ubicación:')&&!state.selected_coverage_zone_id?previous.slice(0,235)+' · ':'')+'Ubicación: '+coords![1]+', '+coords![0]);
-                }else{
-                  stage=coords?'coverage_zone':'geo_retry';
-                  response=coords?'La ubicación está fuera de cobertura. ¿Prefieres atención en sede o hablar con Recepción?':gps;
-                }
+                stage='coverage_review';nextIntent='human_handoff';
+                response='Gracias. Te comunico con Recepción para verificar la cobertura y la tarifa de tu domicilio. Conservamos los exámenes que elegiste.';
+                await client.query("UPDATE conversations SET mode='human',assigned_to=NULL,status='open',updated_at=now() WHERE id=$1",[current.conversation_id]);
+                await client.query("INSERT INTO integration_outbox(kind,dedupe_key,payload,consumer_version,priority) VALUES('staff.notification',$1,$2,2,20) ON CONFLICT DO NOTHING",
+                  ['coverage:'+id,JSON.stringify({conversationId:current.conversation_id,reason:'coverage_review'})]);
               }
+            }
+          }
+          if(!response&&selectedCoverageZoneId&&(visit==='book'||state.conversation_stage==='visit_edit'||(state.conversation_stage==='home_quote'&&affirmative(current.body)))){
+            const facts=await bookingFacts(client,selectedServices,kind,selectedCoverageZoneId);
+            if(facts.total!==state.pending_confirmation?.total){
+              const quote=quoteSummary(facts,id);response=quote.text;replyButtons=quote.buttons;
+              stage='home_quote';pendingConfirmation={visitKey:id,total:facts.total};
+            }else{
+              replyButtons=await nextDays(selectedServices,facts.duration,id);
+              stage='visit_day';pendingConfirmation={visitKey:id,days:replyButtons.map(b=>b.id.split(':')[1])};
+              response=replyButtons.length>1?'¿Qué día prefieres para tu domicilio?':'No encontré cupos en los próximos 31 días. ¿Quieres elegir otra fecha?';
             }
           }
         }else if(kind==='domicilio'&&!selectedCoverageZoneId){
@@ -821,12 +869,13 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         if(!response&&!selectedServices.length){
           stage='select_service';response='¡Claro! ¿Qué examen o paquete te gustaría agendar?';
         }else if(!response&&kind==='domicilio'&&!selectedCoverageZoneId){
-          stage='coverage_zone';response=geo?'¿Me compartes la dirección completa y el municipio o tu ubicación de WhatsApp?':'Con gusto vamos a tu domicilio. ¿En qué municipio y barrio te encuentras? Así verifico cobertura y el valor total.';
+          stage='coverage_zone';response=geo?'¿Me indicas la dirección completa y el municipio del domicilio?':'Con gusto vamos a tu domicilio. ¿En qué municipio y barrio te encuentras? Así verifico cobertura y el valor total.';
         }else if(!response&&!requestedDate){
           stage='booking_date';
           if(kind==='domicilio'){
             const facts=await bookingFacts(client,selectedServices,kind,selectedCoverageZoneId);
-            response=`Sí, tenemos cobertura. ${facts.items.map(x=>x.name).join(', ')}: ${money(facts.servicesTotal)}. Desplazamiento: ${money(facts.travelFee)}. Total: ${money(facts.total)}. ¿Qué fecha te gustaría para la cita?`;
+            const quote=quoteSummary(facts,id);response=quote.text;replyButtons=quote.buttons;
+            stage='home_quote';pendingConfirmation={visitKey:id,total:facts.total};
           }else if(catalogCandidates.length){
             const facts=await bookingFacts(client,selectedServices,kind,null);
             response=`¡Claro! En SAINSA IPS ofrecemos ${facts.items.map(x=>x.name).join(', ')}. ¿Qué fecha te gustaría para la cita?`;

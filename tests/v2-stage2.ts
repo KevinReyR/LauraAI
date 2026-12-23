@@ -1164,31 +1164,61 @@ try {
     const promptGeo=await sendGeo('Calle 8 #9-12, Girón');
     assert.match(promptGeo.response,/aproximada/i);
     const options=await slotButtons(promptGeo.message.messageId);
-    assert.equal(options.length,3);
-    assert.equal(urls.length,1);
+    assert.equal(options.length,2);
     const accepted=await sendGeo(options[0]!.title,options[0]!.id);
-    assert.match(accepted.response,/12\.000/,accepted.response);
-    assert.equal(urls[1]?.hostname,'api.geoapify.com');
-    const repeated=await sendGeo(options[0]!.title,options[0]!.id);
-    assert.equal(repeated.response,undefined);
-    const corrected=await sendGeo('Calle 8 #9-13, Girón');
-    const editButton=(await slotButtons(corrected.message.messageId))[1]!;
-    assert.match((await sendGeo(editButton.title,editButton.id)).response,/dirección completa/);
+    assert.match(accepted.response,/Recepción/,accepted.response);
+    assert.equal(urls.length,1);
+    const review=async (cid:string,outside=false)=>{
+      const url='/api/conversations/'+cid;
+      const headers={authorization:'Bearer '+adminSession};
+      const take=await app.inject({method:'POST',url:url+'/take',headers,payload:{}});
+      assert.equal(take.statusCode,200,take.body);
+      const data=(await app.inject({method:'GET',url,headers})).json().review;
+      assert.ok(data?.address);
+      const send=()=>app.inject({method:'POST',url:url+'/coverage-return',headers,
+        payload:{version:data.version,zone:outside?'outside':data.zones[0].id,address:data.address}});
+      const sent=await send();assert.equal(sent.statusCode,200,sent.body);
+      assert.equal((await send()).statusCode,409);
+      return (await db.query("SELECT payload FROM integration_outbox WHERE dedupe_key LIKE 'coverage-review:%' AND payload->>'conversationId'=$1 ORDER BY created_at DESC LIMIT 1",[cid])).rows[0].payload;
+    };
+    const quote=await review(accepted.message.conversationId);
+    assert.match(quote.text,/Subtotal:.*\nDesplazamiento:.*12\.000/);
+    const editVisit=await sendGeo('Modificar exámenes',quote.buttons[1].id);
+    assert.match(editVisit.response,/agregar/);
+    const edited=await sendGeo('Agrega Glucosa');
+    assert.match(edited.response,/Glucosa/);
+    assert.match(edited.response,/Hemograma/);
+    const updatedButtons=await slotButtons(edited.message.messageId);
+    const days=await sendGeo('Agendar cita',updatedButtons[0]!.id);
+    assert.match(days.response,/día prefieres/,days.response);
+    const pick=await slotButtons(days.message.messageId);
+    assert.equal(pick.length,3);
+    assert.equal(pick[2]!.title,'Otra fecha');
+    const slots=await sendGeo(pick[0]!.title,pick[0]!.id);
+    assert.match(slots.response,/horario/i);
     mode='street';
     const retry=await sendGeo('Calle 8 #9-14, Girón');
-    assert.match(retry.response,/ubicación del domicilio/i);
-    const route=await sendGeo('No puedo compartir mi ubicación');
+    assert.match(retry.response,/nuevamente/);
+    const route=await sendGeo('Calle 8 #9-15, Girón');
     assert.match(route.response,/Recepción/);
-    const contextGeo=(await db.query('SELECT selected_services,selected_address,mode FROM conversation_state JOIN conversations ON conversations.id=conversation_id WHERE conversation_id=$1',[route.message.conversationId])).rows[0];
-    assert.equal(contextGeo.mode,'human');assert.ok(contextGeo.selected_services.includes(service));
-    assert.match(contextGeo.selected_address,/9-14/);
+    const outside=await review(route.message.conversationId,true);
+    const site=await sendGeo('Agendar en sede',outside.buttons[0].id);
+    assert.match(site.response,/fecha/,site.response);
     for(const variant of ['failed','exact']){
       mode=variant;
       const num=mode==='failed'?'+573250001236':'+573250001237';
       await processForPhone(num,'¿Cuánto cuesta el Hemograma a domicilio?',{},null);
-      const quote=await processForPhone(num,'Calle 8 #9-12, Girón',{},null);
-      assert.match(quote.response,/12\.000/);
+      const before=urls.length;
+      const answer=await processForPhone(num,'Calle 8 #9-12, Girón',{},null);
+      assert.match(answer.response,/Recepción/);
+      assert.equal(urls.length-before,mode==='failed'?2:1);
+      const handoffQuote=await review(answer.message.conversationId);
+      const startDays=await processForPhone(num,'Agendar cita',{},null,handoffQuote.buttons[0].id);
+      const other=(await slotButtons(startDays.message.messageId)).at(-1)!;
+      const ask=await processForPhone(num,'Otra fecha',{},null,other.id);
+      assert.match(ask.response,/fecha/);
     }
+    assert.ok(urls.every(url=>url.hostname==='maps.googleapis.com'));
   }finally{
     globalThis.fetch=savedFetch;
     for(const key of ['GOOGLE_GEOCODING_KEY','GEOAPIFY_KEY']){

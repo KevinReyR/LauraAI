@@ -31,6 +31,8 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
   const [serviceId,setServiceId] = useState('');
   const [contactId,setContactId] = useState('');
   const [slotId,setSlotId] = useState('');
+  const [zones,setZones]=useState<{zoneId:string;name:string}[]>([]);
+  const [verified,setVerified]=useState('');
   const [address,setAddress] = useState('');
   const [rescheduleId,setRescheduleId] = useState<string|null>(null);
   const [examIds,setExamIds] = useState<string[]>([]);
@@ -44,6 +46,7 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
   const canEdit = role==='administracion'||role==='recepcion';
 
   async function load() {
+    if(canEdit)setZones((await api.get<{current:{zones:typeof zones}|null}>('/coverage')).current?.zones??[]);
     const [a,c,s,l,r,metadata] = await Promise.all([
       api.get<{items:Appointment[]}>('/appointments'),
       api.get<{items:Contact[]}>('/contacts'),
@@ -79,7 +82,7 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
         setNotice('Cita reprogramada. La sincronización con Calendar está en proceso.');
         setRescheduleId(null);
       } else {
-        await api.post('/appointments',{contactId,serviceId:serviceId||null,ruleId:slot.rule_id,startsAt:slot.starts_at,address:kind==='domicilio'?address:null});
+        await api.post('/appointments',{contactId,serviceId:serviceId||null,ruleId:slot.rule_id,startsAt:slot.starts_at,address:kind==='domicilio'?address:null,coverageZoneId:kind==='domicilio'?verified:null});
         setNotice('Cita confirmada. La sincronización con Calendar está en proceso.');
       }
       setSlotId('');await load();
@@ -177,7 +180,8 @@ export default function Agenda({api,role}:{api:Api;role:Role}) {
           {!rescheduleId&&<label>Contacto<select value={contactId} onChange={e=>setContactId(e.target.value)} required><option value="">Selecciona</option>{contacts.map(c=><option key={c.id} value={c.id}>{c.full_name} · {c.phone_e164}</option>)}</select></label>}
           <div className="form-grid"><label>Tipo<select value={kind} onChange={e=>{setKind(e.target.value as 'sede'|'domicilio');setSlotId('')}}><option value="sede">En sede</option><option value="domicilio">Domicilio</option></select></label><label>Fecha<input type="date" value={date} onChange={e=>{setDate(e.target.value);setSlotId('')}} required /></label></div>
           <div className="form-grid"><label>Servicio<select value={serviceId} onChange={e=>setServiceId(e.target.value)}><option value="">General</option>{services.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>{kind==='sede'&&<label>Sede<select value={locationId} onChange={e=>setLocationId(e.target.value)} required><option value="">Selecciona</option>{locations.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>}</div>
-          {kind==='domicilio'&&!rescheduleId&&<label>Dirección y municipio del domicilio<input value={address} onChange={e=>setAddress(e.target.value)} required /></label>}
+          {kind==='domicilio'&&!rescheduleId&&<label>Dirección y municipio del domicilio<input value={address} onChange={e=>{setAddress(e.target.value);setVerified('')}} required /></label>}
+          {kind==='domicilio'&&!rescheduleId&&zones.length>0&&<label>Zona verificada<select required value={verified} onChange={e=>setVerified(e.target.value)}><option value="">Selecciona después de verificar la dirección</option>{zones.map(z=><option key={z.zoneId} value={z.zoneId}>{z.name}</option>)}</select></label>}
           <label>Horarios disponibles<select value={slotId} onChange={e=>setSlotId(e.target.value)} required><option value="">Selecciona un cupo</option>{slots.map(slot=><option key={`${slot.rule_id}|${slot.starts_at}`} value={`${slot.rule_id}|${slot.starts_at}`}>{showDate(slot.starts_at)} · {slot.capacity-slot.used} cupo(s)</option>)}</select></label>
           <div className="row gap-sm"><button className="primary" disabled={!slotId}>{rescheduleId?'Guardar nuevo horario':'Confirmar cita'}</button>{rescheduleId&&<button type="button" className="quiet" onClick={()=>setRescheduleId(null)}>Salir</button>}</div>
         </form>

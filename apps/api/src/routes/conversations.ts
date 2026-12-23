@@ -1,5 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { randomUUID } from 'node:crypto';
+import {bookingFacts,quoteSummary} from './v2-orchestrator.js';
+import {live} from './maps.js';
 import { db, audit } from '../db.js';
 import { ApiError, requireStaff, text, uuid } from '../security.js';
 
@@ -32,7 +34,11 @@ export const conversationRoutes: FastifyPluginAsync = async (app) => {
       'SELECT id,direction,kind,body,delivery_status,created_at FROM messages WHERE conversation_id=$1 ORDER BY created_at ASC LIMIT 500',
       [id]
     );
-    return { conversation: conversation.rows[0], messages: messages.rows };
+    const state=conversation.rows[0].mode==='human'? (await db.query(
+      "SELECT selected_address AS address,state_version::text AS version FROM conversation_state WHERE conversation_id=$1 AND conversation_stage='coverage_review'",[id])).rows[0]:null;
+    const map=state?await live():null;
+    const zones=map?.zones.map(z=>({id:z.zoneId,name:z.name,price:map.rates.find(t=>t.id===z.rate)?.price}));
+    return { conversation: conversation.rows[0], messages: messages.rows,review:state?{...state,zones:zones??[]}:null };
   });
 
   app.post('/conversations/:id/take', async (request) => {
@@ -47,11 +53,50 @@ export const conversationRoutes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
+  app.post('/conversations/:id/coverage-return',async request=>{
+    const actor=await requireStaff(request,['administracion','recepcion']);
+    const id=uuid((request.params as {id:string}).id);
+    const body=request.body as {zone:string;version:string;address:string};
+    const outside=body.zone==='outside';
+    const address=text(body.address,300);
+    if(!outside&&address.length<8)throw new ApiError(400,'Verifica la dirección completa');
+    const c=await db.connect();
+    try{
+      await c.query('BEGIN');
+      const v=(await c.query(`SELECT v.contact_id,coalesce(p.phone_e164,p.whatsapp_user_id) AS recipient
+        FROM conversations v JOIN contacts p ON p.id=v.contact_id WHERE v.id=$1 AND v.mode='human'
+        AND v.assigned_to=$2 AND v.status='open' FOR UPDATE OF v`,[id,actor.id])).rows[0];
+      if(!v)throw new ApiError(409,'Primero toma la conversación');
+      const s=(await c.query(`SELECT selected_services AS ids FROM conversation_state WHERE conversation_id=$1
+        AND conversation_stage='coverage_review' AND state_version::text=$2 FOR UPDATE`,[id,body.version])).rows[0];
+      if(!s)throw new ApiError(409,'La solicitud cambió. Actualiza la conversación.');
+      const message=(await c.query("SELECT id FROM messages WHERE conversation_id=$1 AND direction='inbound' AND created_at>now()-interval '24 hours' ORDER BY created_at DESC LIMIT 1",[id])).rows[0];
+      if(!message)throw new ApiError(409,'Espera un nuevo mensaje del paciente para continuar por WhatsApp.');
+      const key=randomUUID(),zone=outside?null:uuid(body.zone);
+      if(zone&&!(await live(c))?.zones.some(z=>z.zoneId===zone))throw new ApiError(409,'La zona ya no está publicada');
+      const facts=zone?await bookingFacts(c,s.ids,'domicilio',zone):null;
+      const reply=facts?quoteSummary(facts,key):{text:'Por ahora no cubrimos esa dirección. ¿Te gustaría agendar en sede o hablar con Recepción?',
+        buttons:[{id:'visit:site:'+key,title:'Agendar en sede'},{id:'visit:staff:'+key,title:'Hablar con asesor'}]};
+      await c.query("UPDATE conversations SET mode='bot',assigned_to=NULL,updated_at=now() WHERE id=$1",[id]);
+      await c.query(`UPDATE conversation_state SET current_intent='home_booking',conversation_mode='bot',
+        conversation_stage=$2,selected_address=$3,selected_coverage_zone_id=$4,pending_confirmation=$5,
+        selected_modality='domicilio',pending_intents='{}',requested_date=NULL,appointment_id=NULL,
+        quote_id=NULL,state_version=state_version+1,updated_at=now() WHERE conversation_id=$1`,
+        [id,outside?'outside_zone':'home_quote',address,zone,JSON.stringify({visitKey:key,total:facts?.total})]);
+      await c.query(`INSERT INTO integration_outbox(kind,dedupe_key,payload,consumer_version,priority)
+        VALUES('whatsapp.assistant.reply',$1,$2,2,10)`,['coverage-review:'+key,JSON.stringify({...reply,
+        contactId:v.contact_id,conversationId:id,messageId:message.id,to:v.recipient})]);
+      await c.query("INSERT INTO audit_log(actor_id,action,entity_type,entity_id,detail) VALUES($1,'coverage.review','conversation',$2,$3)",
+        [actor.id,id,JSON.stringify({zone,outside,fee:facts?.travelFee})]);
+      await c.query('COMMIT');return {ok:true};
+    }catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}
+  });
+
   app.post('/conversations/:id/return', async (request) => {
     const actor = await requireStaff(request, ['administracion','recepcion']);
     const id = uuid((request.params as {id:string}).id);
     const result = await db.query(
-      "UPDATE conversations SET mode='bot',status='open',assigned_to=NULL,updated_at=now() WHERE id=$1 AND mode='human' AND assigned_to=$2 RETURNING id",
+      "UPDATE conversations SET mode='bot',status='open',assigned_to=NULL,updated_at=now() WHERE id=$1 AND mode='human' AND assigned_to=$2 AND NOT EXISTS(SELECT 1 FROM conversation_state WHERE conversation_id=$1 AND conversation_stage='coverage_review') RETURNING id",
       [id,actor.id]
     );
     if (!result.rowCount) throw new ApiError(404, 'Conversación humana no encontrada');

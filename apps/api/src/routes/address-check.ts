@@ -17,7 +17,7 @@ export function streetInput(text:string){
 }
 const fold=(s:string)=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 
-export async function checkAddress(address:string):Promise<AddressCheck>{
+async function lookup(address:string):Promise<AddressCheck>{
   const key=process.env.GOOGLE_GEOCODING_KEY;
   if(!key)return {kind:'unavailable'};
   const text=streetInput(address);
@@ -40,4 +40,9 @@ export async function checkAddress(address:string):Promise<AddressCheck>{
     if(!item.partial_match&&item.geometry.location_type==='ROOFTOP')return {kind:'exact'};
     return {kind:'confirm',label:item.formatted_address};
   }catch{return {kind:'unavailable'}}
+}
+
+export async function checkAddress(address:string):Promise<AddressCheck>{
+  const first=await lookup(address);
+  return first.kind==='unavailable'&&process.env.GOOGLE_GEOCODING_KEY?lookup(address):first;
 }

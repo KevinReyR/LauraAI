@@ -1,4 +1,4 @@
-import {live,locate,match} from './maps.js';
+import {live} from './maps.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { db } from '../db.js';
 import { ApiError, whatsappRecipient, requireStaff, requireWorkflow, text, uuid } from '../security.js';
@@ -161,8 +161,7 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
     const plan=await live();
     const municipality=text(body?.municipality,100),neighborhood=plan?'':text(body?.neighborhood,100);
     const address=text(body?.address,300);
-    const point=plan?await locate(address+', '+municipality):null;
-    const resolved=plan&&point?match(plan,point):null;
+
     const client=await db.connect();
     try{
       await client.query('BEGIN');
@@ -175,8 +174,8 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
       if(!quote.rowCount) throw new ApiError(409,'Cotización domiciliaria no disponible');
       const zone=await client.query<{id:string;fee_cents:string}>(
         `SELECT id,fee_cents::text FROM v2_coverage_zones
-         WHERE (($3 AND id=$4) OR (NOT $3 AND lower(municipality)=lower($1) AND lower(neighborhood)=lower($2)))
-           AND active=true`,[municipality,neighborhood,!!plan,resolved?.zoneId??null]
+         WHERE NOT $3 AND lower(municipality)=lower($1) AND lower(neighborhood)=lower($2)
+           AND active=true`,[municipality,neighborhood,!!plan]
       );
       if(!zone.rowCount) {
         await client.query(
@@ -184,6 +183,7 @@ export const v2CommercialRoutes:FastifyPluginAsync=async app=>{
              updated_at=now() WHERE id=$1`,[quoteId]
         );
         await client.query('COMMIT');
+        if(plan)return {covered:null,requiresReview:true,message:'Recepción debe validar la cobertura y el valor del domicilio.'};
         return {covered:false,message:'El domicilio está fuera de cobertura; podemos atenderte en sede.'};
       }
       const ineligible=await client.query<{name:string}>(

@@ -6,7 +6,7 @@ type Conversation = {
   full_name:string; phone_e164:string|null; last_message:string|null; updated_at:string;
 };
 type Message = {id:string;direction:'inbound'|'outbound';kind:string;body:string;delivery_status:string;created_at:string};
-type Detail = {conversation:Conversation;messages:Message[]};
+type Detail = {review?:{version:string;address:string;zones:{id:string;name:string;price:number}[]}|null;conversation:Conversation;messages:Message[]};
 
 export default function Conversations({api,role,userId,initialConversationId}:{api:Api;role:Role;userId:string;
   initialConversationId?:string|null}) {
@@ -55,10 +55,10 @@ export default function Conversations({api,role,userId,initialConversationId}:{a
     setSelected(id); setDetail(null); setReply(''); setError('');
   }
 
-  async function action(name:'take'|'return'|'close') {
+  async function action(name:'take'|'return'|'close'|'coverage-return',payload:object={}) {
     if (!selected) return;
     setBusy(true); setError('');
-    try { await api.post(`/conversations/${selected}/${name}`, {}); await refresh(); }
+    try { await api.post(`/conversations/${selected}/${name}`, payload); await refresh(); }
     catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
   }
@@ -97,7 +97,17 @@ export default function Conversations({api,role,userId,initialConversationId}:{a
         </div>
         <div className="conversation-actions">
           {canManage && available && <button className="secondary" onClick={()=>action('take')} disabled={busy}>Tomar conversación</button>}
-          {canManage && mine && <><button className="secondary" onClick={()=>action('return')} disabled={busy}>Devolver al asistente</button><button className="quiet" onClick={()=>action('close')} disabled={busy}>Cerrar</button></>}
+          {canManage && mine && <>{detail.review?<form className="stack gap-sm" key={detail.conversation.id+detail.review.version}
+            onSubmit={e=>{e.preventDefault();const values=new FormData(e.currentTarget);
+              void action('coverage-return',{version:detail.review!.version,address:values.get('address'),zone:values.get('zone')})}}>
+            <label>Dirección verificada<input name="address" required maxLength={300} onChange={e=>{const field=e.target.form?.elements.namedItem('zone') as HTMLSelectElement|null;if(field)field.value=''}} defaultValue={detail.review.address??''}/></label>
+            <label>Cobertura y traslado<select required name="zone" defaultValue="">
+              <option value="" disabled>Selecciona la zona verificada</option>
+              {detail.review.zones.map(z=><option value={z.id} key={z.id}>{z.name} · ${z.price.toLocaleString('es-CO')}</option>)}
+              <option value="outside">Fuera de cobertura</option>
+            </select></label>
+            <button className="primary" disabled={busy}>Confirmar y devolver al asistente</button>
+          </form>:<button className="secondary" onClick={()=>action('return')} disabled={busy}>Devolver al asistente</button>}<button className="quiet" onClick={()=>action('close')} disabled={busy}>Cerrar</button></>}
         </div>
         <div className="message-list">
           {detail.messages.map(message=><div key={message.id} className={`message ${message.direction}`}>
