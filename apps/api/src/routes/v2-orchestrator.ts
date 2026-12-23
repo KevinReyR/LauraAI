@@ -127,14 +127,15 @@ const affirmative=(value:string)=>/^(si|si confirmo|confirmo|correcto|asi es)$/.
   normalized(value).replace(/[,.!]/g,'').trim());
 type BookingItem={id:string;name:string;price_cents:string;duration_minutes:number;
   is_test:boolean;home_eligible:boolean|null};
-export async function bookingFacts(client:PoolClient,ids:string[],kind:'sede'|'domicilio',zoneId:string|null){
+export async function bookingFacts(client:PoolClient,ids:string[],kind:'sede'|'domicilio',zoneId:string|null,preview=false){
   const rows=await client.query<BookingItem>(`SELECT s.id,s.name,(s.price_cop*100)::bigint::text AS price_cents,
     s.duration_minutes,s.is_test,e.home_eligible FROM services s
     LEFT JOIN v2_exams e ON e.service_id=s.id
     WHERE s.id=ANY($1::uuid[]) AND s.active=true ORDER BY s.name`,[ids]);
   if(!ids.length||rows.rows.length!==ids.length||rows.rows.some(row=>row.is_test))
     throw new ApiError(409,'Uno de los servicios ya no está disponible para cotizar');
-  if(kind==='domicilio'&&rows.rows.some(row=>row.home_eligible!==true))
+  const needsReview=kind==='domicilio'&&rows.rows.some(row=>row.home_eligible!==true);
+  if(needsReview&&!preview)
     throw new ApiError(409,'Un examen requiere confirmar la toma a domicilio con Recepción');
   const duration=rows.rows.reduce((sum,row)=>sum+Number(row.duration_minutes),0);
   if(!Number.isSafeInteger(duration)||duration>480) throw new ApiError(409,
@@ -145,15 +146,16 @@ export async function bookingFacts(client:PoolClient,ids:string[],kind:'sede'|'d
   const servicesTotal=rows.rows.reduce((sum,row)=>sum+Number(row.price_cents),0);
   const travelFee=kind==='domicilio'?Number(fee!.rows[0]!.fee_cents):0;
   if(!Number.isSafeInteger(servicesTotal+travelFee)) throw new ApiError(500,'Importe fuera de rango');
-  return {items:rows.rows,duration,servicesTotal,travelFee,total:servicesTotal+travelFee};
+  return {needsReview,items:rows.rows,duration,servicesTotal,travelFee,total:servicesTotal+travelFee};
 }
 
 export function quoteSummary(facts:Awaited<ReturnType<typeof bookingFacts>>,key:string){
   return {text:['¡Tenemos cobertura! Estos son los valores de tu cita a domicilio:',
     ...facts.items.map(item=>'• '+item.name+' · '+money(Number(item.price_cents))),
     'Subtotal: '+money(facts.servicesTotal),'Desplazamiento: '+money(facts.travelFee),
-    'Total: '+money(facts.total),'¿Te gustaría elegir la fecha?'].join('\n'),
-    buttons:[{id:'visit:book:'+key,title:'Agendar cita'},{id:'visit:edit:'+key,title:'Modificar exámenes'},
+    (facts.needsReview?'Total estimado: ':'Total: ')+money(facts.total),facts.needsReview?
+      'La dirección tiene cobertura. Antes de reservar, falta confirmar si podemos realizar todos los exámenes a domicilio.':'¿Te gustaría elegir la fecha?'].join('\n'),
+    buttons:facts.needsReview?[{id:'visit:site:'+key,title:'Agendar en sede'},{id:'visit:staff:'+key,title:'Consultar toma'}]:[{id:'visit:book:'+key,title:'Agendar cita'},{id:'visit:edit:'+key,title:'Modificar exámenes'},
       {id:'visit:staff:'+key,title:'Hablar con asesor'}]};
 }
 
@@ -337,7 +339,8 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         (state.conversation_stage==='home_quote'&&!['book','edit','staff'].includes(visit))||
         (state.conversation_stage==='outside_zone'&&!['site','staff'].includes(visit))||
         (state.conversation_stage==='visit_day'&&!(state.pending_confirmation?.days as string[]|undefined)?.includes(visit))||
-        !['home_quote','outside_zone','visit_day'].includes(state.conversation_stage));
+        (state.conversation_stage==='visit_review'&&!['site','staff'].includes(visit))||
+        !['home_quote','outside_zone','visit_review','visit_day'].includes(state.conversation_stage));
       const staleGeoAction=geoAction.startsWith('geo:')&&(
         state.conversation_stage!=='geo_confirm'||!state.pending_confirmation?.addressId||
         geoAction.split(':')[2]!==state.pending_confirmation.addressId);
@@ -735,10 +738,10 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
             }
           }
           if(!response&&selectedCoverageZoneId&&!addressInput&&(visit==='book'||state.conversation_stage==='visit_edit'||(state.conversation_stage==='home_quote'&&affirmative(current.body)))){
-            const facts=await bookingFacts(client,selectedServices,kind,selectedCoverageZoneId);
-            if(facts.total!==state.pending_confirmation?.total){
+            const facts=await bookingFacts(client,selectedServices,kind,selectedCoverageZoneId,true);
+            if(facts.needsReview||facts.total!==state.pending_confirmation?.total){
               const quote=quoteSummary(facts,id);response=quote.text;replyButtons=quote.buttons;
-              stage='home_quote';pendingConfirmation={visitKey:id,total:facts.total};
+              stage=facts.needsReview?'visit_review':'home_quote';pendingConfirmation={visitKey:id,total:facts.total};
             }else{
               replyButtons=await nextDays(selectedServices,facts.duration,id);
               stage='visit_day';pendingConfirmation={visitKey:id,days:replyButtons.map(b=>b.id.split(':')[1])};
@@ -882,9 +885,9 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
         }else if(!response&&!requestedDate){
           stage='booking_date';
           if(kind==='domicilio'){
-            const facts=await bookingFacts(client,selectedServices,kind,selectedCoverageZoneId);
+            const facts=await bookingFacts(client,selectedServices,kind,selectedCoverageZoneId,true);
             const quote=quoteSummary(facts,id);response=quote.text;replyButtons=quote.buttons;
-            stage='home_quote';pendingConfirmation={visitKey:id,total:facts.total};
+            stage=facts.needsReview?'visit_review':'home_quote';pendingConfirmation={visitKey:id,total:facts.total};
           }else if(catalogCandidates.length){
             const facts=await bookingFacts(client,selectedServices,kind,null);
             response=`¡Claro! En SAINSA IPS ofrecemos ${facts.items.map(x=>x.name).join(', ')}. ¿Qué fecha te gustaría para la cita?`;

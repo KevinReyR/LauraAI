@@ -1226,6 +1226,13 @@ try {
       const ask=await processForPhone(num,'Otra fecha',{},null,other.id);
       assert.match(ask.response,/fecha/);
     }
+    await db.query("UPDATE services SET price_cop=50000 WHERE name='Prueba de embarazo'");
+    const noMeta='+573250001239';
+    await processForPhone(noMeta,'Quiero una cita para prueba de embarazo a domicilio',{},null);
+    const estimate=await processForPhone(noMeta,'Calle 8 #9-12, Girón',{},null);
+    assert.match(estimate.response,/Total estimado:.*59\.000/);
+    assert.doesNotMatch(estimate.response,/Recepción/);
+    assert.deepEqual((await slotButtons(estimate.message.messageId)).map(b=>b.title),['Agendar en sede','Consultar toma']);
     mode='outside';
     const unserved='+573250001238';
     await processForPhone(unserved,'¿Cuánto cuesta el Hemograma a domicilio?',{},null);

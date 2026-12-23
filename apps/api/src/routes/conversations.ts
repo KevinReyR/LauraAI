@@ -74,7 +74,7 @@ export const conversationRoutes: FastifyPluginAsync = async (app) => {
       if(!message)throw new ApiError(409,'Espera un nuevo mensaje del paciente para continuar por WhatsApp.');
       const key=randomUUID(),zone=outside?null:uuid(body.zone);
       if(zone&&!(await live(c))?.zones.some(z=>z.zoneId===zone))throw new ApiError(409,'La zona ya no está publicada');
-      const facts=zone?await bookingFacts(c,s.ids,'domicilio',zone):null;
+      const facts=zone?await bookingFacts(c,s.ids,'domicilio',zone,true):null;
       const reply=facts?quoteSummary(facts,key):{text:'Por ahora no cubrimos esa dirección. ¿Te gustaría agendar en sede o hablar con Recepción?',
         buttons:[{id:'visit:site:'+key,title:'Agendar en sede'},{id:'visit:staff:'+key,title:'Hablar con asesor'}]};
       await c.query("UPDATE conversations SET mode='bot',assigned_to=NULL,updated_at=now() WHERE id=$1",[id]);
@@ -82,7 +82,7 @@ export const conversationRoutes: FastifyPluginAsync = async (app) => {
         conversation_stage=$2,selected_address=$3,selected_coverage_zone_id=$4,pending_confirmation=$5,
         selected_modality='domicilio',pending_intents='{}',requested_date=NULL,appointment_id=NULL,
         quote_id=NULL,state_version=state_version+1,updated_at=now() WHERE conversation_id=$1`,
-        [id,outside?'outside_zone':'home_quote',address,zone,JSON.stringify({visitKey:key,total:facts?.total})]);
+        [id,outside?'outside_zone':facts?.needsReview?'visit_review':'home_quote',address,zone,JSON.stringify({visitKey:key,total:facts?.total})]);
       await c.query(`INSERT INTO integration_outbox(kind,dedupe_key,payload,consumer_version,priority)
         VALUES('whatsapp.assistant.reply',$1,$2,2,10)`,['coverage-review:'+key,JSON.stringify({...reply,
         contactId:v.contact_id,conversationId:id,messageId:message.id,to:v.recipient})]);
