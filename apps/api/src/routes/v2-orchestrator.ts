@@ -709,8 +709,17 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
                 pendingConfirmation={visitKey:id};replyButtons=[{id:'visit:site:'+id,title:'Agendar en sede'},{id:'visit:staff:'+id,title:'Hablar con asesor'}];}
             }else{
               if(!confirm&&(!awaiting||addressInput))selectedAddress=original.slice(0,300);
-              const check=confirm?{kind:'exact' as const}:street?await checkAddress(street):{kind:'incomplete' as const};
-              if(check.kind==='confirm'){
+              const check=confirm?{kind:'review' as const}:street?await checkAddress(street):{kind:'incomplete' as const};
+              if(check.kind==='exact'){
+                const hit=match(geo,check.point);
+                if(hit?.zoneId){
+                  selectedCoverageZoneId=hit.zoneId;
+                }else if(!hit&&geo.zones.length){
+                  stage='outside_zone';response='Por ahora no cubrimos esa dirección. ¿Prefieres agendar en sede o hablar con Recepción?';
+                  pendingConfirmation={visitKey:id};
+                  replyButtons=[{id:'visit:site:'+id,title:'Agendar en sede'},{id:'visit:staff:'+id,title:'Hablar con asesor'}];
+                }else throw new ApiError(409,'No pude verificar la zona publicada');
+              }else if(check.kind==='confirm'){
                 stage='geo_confirm';pendingConfirmation={addressId:id,retried:retry};
                 response='Google Maps encontró esta dirección aproximada:\n'+check.label+'\n¿Es correcta para tu domicilio?';
                 replyButtons=[{id:'geo:yes:'+id,title:'Sí, es correcta'},{id:'geo:edit:'+id,title:'Corregir dirección'}];
@@ -725,7 +734,7 @@ export const v2OrchestratorRoutes: FastifyPluginAsync = async app => {
               }
             }
           }
-          if(!response&&selectedCoverageZoneId&&(visit==='book'||state.conversation_stage==='visit_edit'||(state.conversation_stage==='home_quote'&&affirmative(current.body)))){
+          if(!response&&selectedCoverageZoneId&&!addressInput&&(visit==='book'||state.conversation_stage==='visit_edit'||(state.conversation_stage==='home_quote'&&affirmative(current.body)))){
             const facts=await bookingFacts(client,selectedServices,kind,selectedCoverageZoneId);
             if(facts.total!==state.pending_confirmation?.total){
               const quote=quoteSummary(facts,id);response=quote.text;replyButtons=quote.buttons;

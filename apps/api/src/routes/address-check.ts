@@ -1,5 +1,4 @@
-// Only the address confirmation prompt consumes Google content. Coverage uses
-// an independent lookup of the original input, never Google's point or label.
+// Coordinates stay transient and use GeoJSON longitude/latitude order.
 type Result = {
   formatted_address:string;
   types:string[];
@@ -7,7 +6,7 @@ type Result = {
   address_components:{types:string[];long_name:string}[];
   geometry:{location_type:string;location:{lat:number;lng:number}};
 };
-export type AddressCheck = {kind:'unavailable'|'incomplete'|'exact'} | {kind:'confirm';label:string};
+export type AddressCheck = {kind:'unavailable'|'incomplete'} | {kind:'exact';point:[number,number]} | {kind:'confirm';label:string};
 
 export function streetInput(text:string){
   // Extract only street nomenclature and municipality, omitting patient details.
@@ -37,7 +36,12 @@ async function lookup(address:string):Promise<AddressCheck>{
     if(!city||fold(city)!==fold(text.split(', ')[1]!)||!Number.isFinite(lat)||!Number.isFinite(lng)||
        !item.address_components.some(c=>c.types.includes('street_number'))||!item.formatted_address)
       return {kind:'incomplete'};
-    if(!item.partial_match&&item.geometry.location_type==='ROOFTOP')return {kind:'exact'};
+    const number=item.address_components.find(c=>c.types.includes('street_number'))?.long_name;
+    const expected=text.match(/(\d+[a-z]?\s*[-–]\s*\d+),/i)?.[1];
+    const clean=(v:string)=>fold(v).replace(/\s/g,'').replace('–','-');
+    if(Math.abs(lat)>90||Math.abs(lng)>180)return {kind:'incomplete'};
+    if(number&&expected&&clean(number)===clean(expected)&&!item.partial_match&&item.geometry.location_type==='ROOFTOP')
+      return {kind:'exact',point:[lng,lat]};
     return {kind:'confirm',label:item.formatted_address};
   }catch{return {kind:'unavailable'}}
 }

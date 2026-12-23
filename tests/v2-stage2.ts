@@ -1152,8 +1152,8 @@ try {
       if(url.hostname==='maps.googleapis.com'){
         if(mode==='failed')throw Error('timeout');
         return Response.json({status:'OK',results:[{types:[mode==='street'?'route':'street_address'],
-          formatted_address:'Calle 8 #9-12, Girón',geometry:{location:{lat:7.5,lng:-72.5},
-            location_type:mode==='exact'?'ROOFTOP':'RANGE_INTERPOLATED'},
+          formatted_address:'Calle 8 #9-12, Girón',geometry:{location:{lat:7.5,lng:mode==='outside'?-75:-72.5},
+            location_type:['exact','outside'].includes(mode)?'ROOFTOP':'RANGE_INTERPOLATED'},
           address_components:[{types:['street_number'],long_name:'9-12'},{types:['locality'],long_name:'Girón'}]}]});
       }
       return Response.json({results:[{result_type:'building',rank:{confidence:1},city:'Girón',housenumber:'9-12',lat:7.5,lon:-73.5}]});
@@ -1210,14 +1210,35 @@ try {
       await processForPhone(num,'¿Cuánto cuesta el Hemograma a domicilio?',{},null);
       const before=urls.length;
       const answer=await processForPhone(num,'Calle 8 #9-12, Girón',{},null);
-      assert.match(answer.response,/Recepción/);
-      assert.equal(urls.length-before,mode==='failed'?2:1);
-      const handoffQuote=await review(answer.message.conversationId);
+      if(mode==='exact'){
+        assert.match(answer.response,/Desplazamiento:.*9\.000/);
+        assert.doesNotMatch(answer.response,/Recepción/);
+        const web=await app.inject({method:'POST',url:'/api/coverage/resolve',headers:{authorization:'Bearer '+adminSession},
+          payload:{address:'Calle 8 #9-12 Torre 2 Apto 1509, Girón',plan}});
+        assert.equal(web.json().current.rate.price,9000,web.body);
+        assert.equal(web.json().draft.rate.price,9000);
+        assert.ok(!urls.at(-1)!.searchParams.get('address')!.includes('1509'));
+      }else assert.match(answer.response,/Recepción/);
+      assert.equal(urls.length-before,2);
+      const handoffQuote=mode==='exact'?{buttons:await slotButtons(answer.message.messageId)}:await review(answer.message.conversationId);
       const startDays=await processForPhone(num,'Agendar cita',{},null,handoffQuote.buttons[0].id);
       const other=(await slotButtons(startDays.message.messageId)).at(-1)!;
       const ask=await processForPhone(num,'Otra fecha',{},null,other.id);
       assert.match(ask.response,/fecha/);
     }
+    mode='outside';
+    const unserved='+573250001238';
+    await processForPhone(unserved,'¿Cuánto cuesta el Hemograma a domicilio?',{},null);
+    const outsideAuto=await processForPhone(unserved,'Calle 8 #9-12, Girón',{},null);
+    assert.match(outsideAuto.response,/no cubrimos/i);
+    assert.doesNotMatch(outsideAuto.response,/Total:/);
+    const alternatives=await slotButtons(outsideAuto.message.messageId);
+    assert.deepEqual(alternatives.map(b=>b.title),['Agendar en sede','Hablar con asesor']);
+    const webOutside=await app.inject({method:'POST',url:'/api/coverage/resolve',headers:{authorization:'Bearer '+adminSession},payload:{address:'Calle 8 #9-12, Girón'}});
+    assert.equal(webOutside.json().current,null);
+    mode='estimate';
+    const unsure=await app.inject({method:'POST',url:'/api/coverage/resolve',headers:{authorization:'Bearer '+adminSession},payload:{address:'Calle 8 #9-12, Girón'}});
+    assert.equal(unsure.statusCode,422);
     assert.ok(urls.every(url=>url.hostname==='maps.googleapis.com'));
   }finally{
     globalThis.fetch=savedFetch;

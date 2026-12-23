@@ -1,4 +1,6 @@
-# Direcciones de domicilios de SAINSA
+# Evaluación histórica de direcciones de SAINSA
+
+La implementación actual se describe en [Cobertura](cobertura.md). Este informe documenta las pruebas anteriores.
 
 **Decisión de despliegue**. La rama de evaluación queda fuera de producción. Geoapify no resolvió ningún inmueble elegible en la muestra. La validación textual de Google por sí sola no resuelve la tarifa. Los 12 casos requerirían un punto independiente para cotizar.
 

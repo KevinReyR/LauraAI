@@ -40,19 +40,31 @@ export const mapRoutes:FastifyPluginAsync=async app=>{
  const actor=await requireStaff(req,['administracion','recepcion','auxiliar']);
  const admin=actor.role==='administracion';
  const history=admin?(await db.query('SELECT revision,content,published,created_at FROM coverage_maps ORDER BY revision DESC LIMIT 30')).rows:[];
- return {history,current:await live(),configured:false,canCheck:Boolean(process.env.GOOGLE_GEOCODING_KEY)};
- });
- app.post('/coverage/check-address',async req=>{
-   await requireStaff(req,['administracion','recepcion']);
-   const address=(req.body as {address?:unknown})?.address;
-   if(typeof address!=='string'||address.length>300)throw new ApiError(400,'Revisa la dirección');
-   return checkAddress(address);
+ return {history,current:await live(),configured:Boolean(process.env.GOOGLE_GEOCODING_KEY)};
  });
  app.post('/coverage/resolve',async req=>{
- await requireStaff(req,['administracion','recepcion','auxiliar']);
- const {point}=req.body as {point?:number[]};
- const pt=validPoint(point),p=await live();
- return {point:pt,current:p&&pt?match(p,pt):null,source:'Punto manual',precision:'Seleccionado'};
+   const actor=await requireStaff(req,['administracion','recepcion','auxiliar']);
+   const {point,address,plan}=req.body as {point?:number[];address?:string;plan?:Plan};
+   if(address!==undefined){
+     if(actor.role==='auxiliar')throw new ApiError(403,'Acceso restringido');
+     if(typeof address!=='string'||!address.trim()||address.length>300||point)
+       throw new ApiError(400,'Revisa la dirección y el municipio.');
+     const check=await checkAddress(address);
+     if(check.kind==='unavailable')throw new ApiError(503,'Google Maps no respondió. Vuelve a intentarlo.');
+     if(check.kind==='confirm')throw new ApiError(422,'Google Maps encontró una dirección aproximada. Verifica el número y el municipio.');
+     if(check.kind!=='exact')throw new ApiError(422,'Falta identificar el inmueble. Revisa la dirección y el municipio.');
+     const published=await live();
+     if(!published)throw new ApiError(409,'No hay un mapa publicado.');
+     let draft=null,draftError='';
+     if(plan&&actor.role==='administracion'){
+       try{validate(plan);draft=match(plan,check.point)}
+       catch{draftError='Revisa el borrador para comparar tarifas.'}
+     }
+     return {current:match(published,check.point),draft,draftError,source:'Google Maps',
+       mapsUrl:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(check.point[1]+','+check.point[0])};
+   }
+   const pt=validPoint(point),p=await live();
+   return {point:pt,current:p&&pt?match(p,pt):null,source:'Punto manual',precision:'Seleccionado'};
  });
  app.post('/coverage/preview',async req=>{
  await requireStaff(req,['administracion']);
